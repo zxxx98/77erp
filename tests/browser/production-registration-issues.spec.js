@@ -48,6 +48,46 @@ for(const device of ['desktop','mobile','pwa']) test(`${device} corrects pending
   } finally {if(device!=='desktop') await context.close(); await f.close();}
 });
 
+for (const device of ['desktop', 'mobile', 'pwa']) test(`${device} adjusts recorded post-processing runs in the registration actions`, async ({ page, browser }) => {
+  const context = device === 'desktop' ? page.context() : await browser.newContext({
+    locale: 'zh-CN', ...devices[device === 'mobile' ? 'Pixel 7' : 'iPhone 13'], serviceWorkers: device === 'pwa' ? 'allow' : 'block',
+  });
+  if (device !== 'desktop') page = await context.newPage();
+  await dismissApprovalNotices(page);
+  const f = await productionIssuesFixture(undefined, { postProcessing: true });
+  try {
+    const { path } = f.order.operation_routes.find(route => route.product_coefficient != null);
+    const order = f.ok(await f.report(f.order, 'pack', 6, path));
+    const [name, value] = f.cookie.split('=');
+    await context.addCookies([{ name, value, url: f.base }]);
+    await page.goto(`${f.base}/#production?order=${order.id}`);
+    if (device === 'pwa') await page.evaluate(() => navigator.serviceWorker.ready);
+    const records = page.getByRole('region', { name: '登记与待处理问题' });
+    const summary = records.locator('.registration-record-summary');
+    await summary.click();
+    const edit = records.getByRole('button', { name: '调整本次登记次数' });
+    await edit.click();
+    const input = records.getByLabel('本次登记次数', { exact: true });
+    await expect(input).toHaveValue('6');
+    await input.fill('3');
+    await records.getByRole('button', { name: '取消修改' }).click();
+    await edit.click();
+    await expect(input).toHaveValue('6');
+    await input.fill('1.5');
+    await records.getByRole('button', { name: '保存次数' }).click();
+    await expect(records.getByRole('alert')).toContainText('正整数');
+    await input.fill('4');
+    await records.getByRole('button', { name: '保存次数' }).click();
+    await expect(summary).toContainText('打包 · 4 次');
+    await expect(records).toContainText('6 → 4 次');
+    await expect(records).toContainText('辅料 · 4 kg');
+    await expect(records.getByRole('button', { name: '调整本次用料' })).toHaveCount(0);
+  } finally {
+    if (device !== 'desktop') await context.close();
+    await f.close();
+  }
+});
+
 for (const device of ['desktop', 'Pixel 7', 'pwa']) test(`${device} groups editable inputs by material and preserves the original input order on save`, async ({ page, browser }) => {
   const context = device === 'desktop' ? page.context() : await browser.newContext({ locale: 'zh-CN',
     ...devices[device === 'pwa' ? 'iPhone 13' : device], serviceWorkers: device === 'pwa' ? 'allow' : 'block' });

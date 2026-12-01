@@ -109,6 +109,15 @@ export function ProductionAcceptanceRegistrations({order,data,onSaved,path,pendi
     const result=await action.send(endpoint,{schema_version:2,stage_schema_version:1,operation_schema_version:1,version:order.version,...body},{warehouseId:data.warehouse_id});
     await onSaved(result,t(kind==='approve'?(row.kind==='settlement'?'production.registration.settled':'route.registrationPassed'):'route.registrationCancelled'));
   });
+  const saveRuns = () => action.run(async () => {
+    const quantity = Number(editing.runs);
+    if (!/^\d+$/.test(editing.runs.trim()) || !Number.isSafeInteger(quantity) || quantity < 1) throw new Error(t('production.postProcessingInteger'));
+    const result = await action.send(`/production-orders/${order.id}/operations/registrations/${editing.id}/runs`, {
+      schema_version: 2, stage_schema_version: 1, operation_schema_version: 1, version: editing.version, quantity,
+    }, { warehouseId: data.warehouse_id });
+    setEditing(null);
+    await onSaved(result, t('production.registration.runsSaved'));
+  });
   const saveInputs=()=>action.run(async()=>{
     const items=editing.items.map(item=>({quantity:item.quantity === item.initialQuantity ? item.originalQuantity : item.quantity.includes('/')?item.quantity:item.quantity.trim()===''?null:Number(item.quantity),variance_reason:item.variance_reason}));
     const result=await action.send(`/production-orders/${order.id}/operations/registrations/${editing.id}/inputs`,{schema_version:2,stage_schema_version:1,operation_schema_version:1,version:editing.version,items},{warehouseId:data.warehouse_id});
@@ -133,6 +142,7 @@ export function ProductionAcceptanceRegistrations({order,data,onSaved,path,pendi
       const stage = order.stages?.find(stage => stage.path === row.path);
       const settlement = awaitsSettlement(row);
       const canEditInputs = canEditRegistration && row.status === 'pending' && order.status !== 'void' && row.editable_inputs?.length > 0;
+      const canEditRuns = canEditRegistration && row.editable_runs;
       const status = row.status === 'pending' ? (settlement ? 'production.registration.unsettled' : 'route.acceptancePending')
         : row.status === 'approved' ? (row.kind === 'settlement' ? 'production.registration.settled' : 'route.registrationPassed') : 'route.registrationCancelled';
       return <li key={row.id}><Disclosure className="registration-record" buttonClassName="registration-record-summary" label={<>
@@ -151,6 +161,20 @@ export function ProductionAcceptanceRegistrations({order,data,onSaved,path,pendi
           {row.note&&<p>{row.note}</p>}
           {!!row.actual_inputs?.length&&<section className="registration-record-section"><h3>{t('production.registration.recordedInputs')}</h3>{row.actual_inputs.map(item=><p key={item.key}>{item.name} · {formatExactQuantity(item.quantity_fraction||item.quantity,getFormatLocale())} {item.unit}{item.path&&` · ${item.path}`}</p>)}</section>}
           {!!row.input_adjustments?.length&&<section className="registration-record-section"><h3>{t('production.registration.inputHistory')}</h3>{row.input_adjustments.map((change,index)=><div key={index}><p>{new Date(change.at).toLocaleString(getFormatLocale())} · {change.by}</p>{change.items.map((item,itemIndex)=><p key={itemIndex}>{row.editable_inputs?.[itemIndex]?.name} · {String(change.previous[itemIndex].quantity)} → {String(item.quantity)} · {item.variance_reason}</p>)}</div>)}</section>}
+          {!!row.run_adjustments?.length && <section className="registration-record-section">
+            <h3>{t('production.registration.runHistory')}</h3>
+            {row.run_adjustments.map((change, index) => <p key={index}>{new Date(change.at).toLocaleString(locale)} · {change.by} · {formatNumber.format(change.previous)} → {formatNumber.format(change.quantity)} {route?.unit}</p>)}
+          </section>}
+          {canEditRuns && editing?.id === row.id && <section className="registration-input-editor" aria-label={t('production.registration.editRuns')}>
+            <label className="registration-input-quantity">{t('production.registration.runCount')}
+              <Input aria-label={t('production.registration.runCount')} inputMode="numeric" disabled={action.busy} value={editing.runs}
+                onChange={event => { setEditing({ ...editing, runs: event.target.value }); action.setError(''); }} />
+            </label>
+            <div className="bom-actions">
+              <Button kind="primary" disabled={action.busy || Number(editing.runs) === row.quantity} onClick={saveRuns}>{t('production.registration.saveRuns')}</Button>
+              <Button disabled={action.busy} onClick={() => { setEditing(null); action.setError(''); }}>{t('production.registration.cancelInputs')}</Button>
+            </div>
+          </section>}
           {canEditInputs&&editing?.id===row.id&&<RegistrationInputEditor inputs={row.editable_inputs} draft={editing.items} disabled={action.busy}
             onChange={(index, changes) => setEditing(previous => ({ ...previous, items: previous.items.map((item, i) => i === index ? { ...item, ...changes } : item) }))}
             onSave={saveInputs} onCancel={() => setEditing(null)} />}
@@ -158,6 +182,8 @@ export function ProductionAcceptanceRegistrations({order,data,onSaved,path,pendi
           {row.issues?.map(issue=><p className="bom-hint" key={issue.key}>{t(`production.registration.issue.${issue.kind}`)} · {issue.name} · {t('production.registration.missing',{quantity:formatExactQuantity(issue.missing_quantity_fraction||issue.missing_quantity,getFormatLocale()),unit:issue.unit})}</p>)}
           {row.status==='pending'&&order.status!=='void'&&<div className="registration-record-actions bom-actions">
             {(settlement?can('production'):can('operation_accept'))&&<Button kind="primary" disabled={action.busy} onClick={()=>resolve(row,'approve')}>{t(settlement?'production.registration.reconcile':'route.inspectRegistration')}</Button>}
+            {canEditRuns && <Button disabled={action.busy || editing?.id === row.id}
+              onClick={() => setEditing({ id: row.id, version: order.version, runs: String(row.quantity) })}>{t('production.registration.editRuns')}</Button>}
             {canEditInputs&&<Button disabled={action.busy||editing?.id===row.id} onClick={()=>setEditing({id:row.id,version:order.version,items:row.editable_inputs.map(item=>({quantity:registrationInputValue(order,item),initialQuantity:registrationInputValue(order,item),originalQuantity:item.quantity,variance_reason:item.variance_reason}))})}>{t('production.registration.editInputs')}</Button>}
             {(row.registered_by===user.id||can('production')||can('operation_accept'))&&<Button disabled={action.busy} onClick={()=>resolve(row,'cancel')}>{t('route.cancelRegistration')}</Button>}
           </div>}

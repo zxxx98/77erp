@@ -1435,6 +1435,7 @@ test('AI distinguishes post-processing templates and explains output-based limit
   assert.match(prompt, /新建生产单时选用整张表或不选，不自动继承 BOM/);
   assert.match(prompt, /可逐道添加工序.*导入整条工艺路线.*保留原设置/);
   assert.match(prompt, /工序表备注.*管理列表及选表列表/);
+  assert.match(prompt, /编辑员工登记信息权限的人员可调整尚未验收或结算的后处理登记次数/);
   assert.match(prompt, /工序只选择固定材料.*后处理工序表.*用量不设默认值/);
   assert.ok(!offered.some(tool => /^(?:preview|save|report|void).*post_processing/.test(tool.function.name)));
   const bom = await f.request(f.admin, '/boms', { request_id: randomUUID(), name: 'AI后处理配方', product_id: product.id, base_quantity: 1, base_unit: product.unit, enabled: 1, note: '', items: [{ product_id: raw.id, quantity: 1, unit: raw.unit, note: '' }] });

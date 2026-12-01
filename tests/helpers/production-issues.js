@@ -29,7 +29,7 @@ export async function productionIssuesFixture(t, { staged = false, routed = fals
   const route = routed ? ok(await command('/process-routes', { name: '生产工序', enabled: 1, note: '', graph: {
     nodes: [{ id: 'cut', name: '下料', x: 0, y: 0, note: '' }, { id: 'output', name: '组装', x: 220, y: 0, note: '' }], edges: [{ from: 'cut', to: 'output' }] } })) : null;
   const post = postProcessing ? ok(await command('/process-routes', { name: '包装工艺', route_kind: 'post_processing', enabled: 1, note: '', graph: {
-    nodes: [{ id: 'pack', name: '打包', x: 0, y: 0, note: '', materials: [{ product_id: other, quantity: 1 }] }], edges: [] } })) : null;
+    nodes: [{ id: 'pack', name: '打包', unit_price: 2, currency: 'CNY', x: 0, y: 0, note: '', materials: [{ product_id: other, quantity: 1 }] }], edges: [] } })) : null;
   const bomBody = (product_id, items) => ({ name: `配方-${product_id}`, product_id, base_quantity: 1, base_unit: 'kg', enabled: 1, note: '', items });
   const item = (product_id, quantity) => ({ product_id, quantity, unit: 'kg', note: '' });
   const child = staged ? ok(await command('/boms', bomBody(semi, [item(raw, 3)]))) : null;

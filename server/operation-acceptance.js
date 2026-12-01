@@ -167,6 +167,15 @@ export function validateOperationRegistrationBackup(data) {
     const quantity=body.quantity??body.completed_quantity;
     // Exact fractions are accepted by the normal registration validator on approval.
     try {parseProductionQuantity(quantity,true);} catch {fail('备份验收登记数量无效。');}
+    if (body.run_adjustments !== undefined) {
+      const changes = body.run_adjustments;
+      const validRuns = count => Number.isSafeInteger(count) && count > 0 && count <= MAX_QUANTITY;
+      if (route?.product_coefficient == null || row.endpoint !== 'operations/report' || !Array.isArray(changes) ||
+          changes.at(-1)?.quantity !== body.quantity || changes.some((change, index) =>
+            !change || !text(change.by, 100, true) || !text(change.at, 100, true) || !Number.isFinite(Date.parse(change.at)) ||
+            !validRuns(change.previous) || !validRuns(change.quantity) || change.previous === change.quantity ||
+            (index > 0 && changes[index - 1].quantity !== change.previous))) fail('备份验收登记内容无效。');
+    }
     if(row.kind==='settlement') {
       validateSettlementBody(data,order,row,body,node);
       if(row.acceptance_id!==null) fail('待结算登记不能关联验收单。');

@@ -19,6 +19,7 @@ export const postProcessingMessages = {
   POST_ROUTE_DISABLED: ['请选择当前仓库已启用的后处理工艺。', 'Select an enabled post-processing process in the current warehouse.', 'Chọn quy trình hậu xử lý đang bật trong kho hiện tại.'],
   POST_ROUTE_STALE: ['后处理工艺已变化，请重新选择后保存。', 'The post-processing process has changed. Select it again before saving.', 'Quy trình hậu xử lý đã thay đổi. Chọn lại trước khi lưu.'],
   POST_OPERATION_MISSING: ['所选后处理工序不存在。', 'The selected post-processing operation does not exist.', 'Công đoạn hậu xử lý đã chọn không tồn tại.'],
+  POST_REGISTRATION_RUNS_LOCKED: ['只能调整尚未验收或结算的后处理登记次数。', 'Only pending post-processing registrations that have not passed inspection can have their run count changed.', 'Chỉ có thể sửa số lần hậu xử lý khi bản ghi chưa được nghiệm thu hoặc quyết toán.'],
   POST_REPORT_INTEGER: ['后处理报工次数必须为正整数。', 'Post-processing report counts must be positive whole numbers.', 'Số lần ghi nhận hậu xử lý phải là số nguyên dương.'],
   POST_REPORT_EXCESS: ['本次报工超过后处理剩余可登记次数。', 'This report exceeds the remaining available post-processing count.', 'Lần ghi nhận này vượt số lần hậu xử lý còn được phép.'],
   POST_OUTPUT_PENDING: ['成品生产尚未完成，请登记达到计划或确认成品生产完成。', 'Finished-product production is incomplete. Reach the planned output or confirm output completion.', 'Chưa hoàn thành sản xuất thành phẩm. Ghi nhận đủ kế hoạch hoặc xác nhận hoàn thành thành phẩm.'],

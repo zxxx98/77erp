@@ -1,5 +1,10 @@
 // System UI only. Stored template content, values and material identifiers are not translated.
 export default {
+  'production.registration.editRuns': ['调整本次登记次数', 'Adjust recorded runs', 'Điều chỉnh số lần đã ghi nhận'],
+  'production.registration.runCount': ['本次登记次数', 'Recorded runs', 'Số lần ghi nhận'],
+  'production.registration.saveRuns': ['保存次数', 'Save run count', 'Lưu số lần'],
+  'production.registration.runsSaved': ['本次登记次数已更新。', 'Recorded run count updated.', 'Đã cập nhật số lần ghi nhận.'],
+  'production.registration.runHistory': ['登记次数调整记录', 'Run count changes', 'Lịch sử điều chỉnh số lần ghi nhận'],
   'production.registration.editInputs': ['调整本次用料', 'Adjust recorded inputs', 'Điều chỉnh vật tư lần này'],
   'production.registration.saveInputs': ['保存用料', 'Save inputs', 'Lưu vật tư'],
   'production.registration.cancelInputs': ['取消修改', 'Cancel changes', 'Hủy chỉnh sửa'],
@@ -199,7 +204,7 @@ export default {
 
   "production.registrationPermissionDescription": ["仅查看派给所属生产组或本人的生产单，并登记产量和耗料", "View orders assigned to your group or you, and register output and material usage.", "Xem lệnh giao cho tổ hoặc cá nhân bạn và ghi nhận sản lượng, tiêu hao nguyên liệu."],
   "production.editRegistrationPermission": ["编辑员工登记信息", "Edit employee production registrations", "Chỉnh sửa ghi nhận sản xuất của nhân viên"],
-  "production.editRegistrationPermissionDescription": ["调整有权查看的生产单中待结算产出登记的用料和差异原因", "Adjust material usage and reasons on pending output registrations for orders you can access.", "Điều chỉnh lượng vật tư và lý do chênh lệch trong ghi nhận sản lượng chờ quyết toán của các lệnh bạn có quyền xem."],
+  "production.editRegistrationPermissionDescription": ["在有权查看的生产单中调整待结算产出的用料和差异原因，或更正尚未验收或结算的后处理登记次数", "On orders you can access, edit material use and variance reasons for output awaiting settlement, or correct post-processing run counts before inspection or settlement.", "Trong các lệnh được quyền xem, điều chỉnh lượng vật tư và lý do chênh lệch của sản lượng chờ quyết toán, hoặc sửa số lần hậu xử lý trước khi nghiệm thu hoặc quyết toán."],
   "production.editRegistrationPermissionRequired": ["需要编辑员工登记信息权限。", "Permission to edit employee production registrations is required.", "Cần quyền chỉnh sửa ghi nhận sản xuất của nhân viên."],
   "production.manageAssignments": ["生产指派", "Production assignments", "Phân công sản xuất"],
   "production.assignProductionUsers": ["指派生产人员", "Assign people", "Phân công nhân viên"],

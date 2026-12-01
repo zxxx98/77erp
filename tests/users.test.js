@@ -292,6 +292,7 @@ const routeRoles = new Map(Object.entries({
   'get /api/production-orders/:id/operation-workers': 'production', 'get /api/production-orders/:id/operations/reports': 'production',
   'post /api/production-orders/:id/operations/registrations/reconcile': 'production',
   'post /api/production-orders/:id/operations/registrations/:registrationId/inputs': 'production_registration_edit',
+  'post /api/production-orders/:id/operations/registrations/:registrationId/runs': 'production_registration_edit',
   'post /api/production-orders/:id/operations/registrations/:registrationId/approve': 'production',
   'post /api/production-orders/:id/operations/registrations/:registrationId/cancel': 'production',
   'post /api/production-orders/:id/operations/report': 'production', 'post /api/production-orders/:id/operations/:reportId/void': 'production',

@@ -221,6 +221,48 @@ test('pending fractional shortages survive backup restore and retain exact cumul
   assert.equal((await f.request('/backup/preview', { backup: corrupt })).status, 400);
 });
 
+test('correcting pending post-processing runs updates requirements and flow, then settles the revised materials and wages once', async t => {
+  const f = await productionIssuesFixture(t, { postProcessing: true });
+  const { path } = f.order.operation_routes.find(route => route.product_coefficient != null);
+  let order = f.ok(await f.report(f.order, 'pack', 6, path));
+  const [original] = pending(order);
+  const endpoint = `/production-orders/${order.id}/operations/registrations/${original.id}/runs`;
+  const payroll = async () => f.ok(await f.request(`/payroll/production-order?production_id=${order.id}`)).currencies;
+  assert.equal(original.editable_runs, true);
+  for (const quantity of [0, -1, 1.5, '1/2', 100000000]) {
+    assert.equal((await f.command(endpoint, { version: order.version, quantity })).status, 400);
+  }
+  const edit = { request_id: randomUUID(), version: order.version, quantity: 4, schema_version: 2 };
+  order = f.ok(await f.request(endpoint, edit));
+  assert.deepEqual(f.ok(await f.request(endpoint, edit)), order);
+  assert.equal((await f.command(endpoint, { version: edit.version, quantity: 5 })).status, 409);
+  const [updated] = pending(order);
+  assert.equal(updated.id, original.id);
+  assert.equal(updated.worker_id, original.worker_id);
+  assert.equal(updated.created_at, original.created_at);
+  assert.deepEqual(updated.initial_issues, original.initial_issues);
+  const [change] = updated.run_adjustments;
+  assert.deepEqual([change.previous, change.quantity, change.by], [6, 4, 'issueadmin']);
+  assert.equal(updated.actual_inputs[0].quantity, 4);
+  assert.equal(updated.issues.find(issue => issue.kind === 'post_processing').missing_quantity, 4);
+  assert.equal(order.flow_progress.operation_routes.find(route => route.path === path).operations[0].completed_quantity, 4);
+  assert.equal(order.post_processing_material_cost_cents, 0);
+  assert.deepEqual(await payroll(), []);
+  const backup = f.ok(await f.request('/backup'));
+  const preview = f.ok(await f.request('/backup/preview', { backup }));
+  f.ok(await f.command('/backup/restore', { backup, ...preview, confirmation: 'RESTORE_BUSINESS_DATA' }));
+  order = await f.get();
+  assert.deepEqual(pending(order)[0].run_adjustments, [change]);
+  order = f.ok(await f.complete(order, 10, [[f.raw, 20], [f.other, 10]]));
+  order = f.ok(await f.reconcile(order));
+  assert.equal(order.pending_registration_count, 0);
+  assert.equal(order.operation_registrations[0].editable_runs, false);
+  assert.equal(order.operation_routes.find(route => route.path === path).operations[0].completed_quantity, 4);
+  assert.equal(order.items.find(item => item.product_id === f.other).post_processing_consumed_quantity, 4);
+  assert.deepEqual(await payroll(), [{ currency: 'CNY', amount_cents: 800 }]);
+  assert.equal((await f.command(endpoint, { version: order.version, quantity: 3 })).status, 409);
+});
+
 test('post-processing may be reported before output and material availability, but never posts premature wages or costs', async t => {
   const f = await productionIssuesFixture(t, { postProcessing: true }); let o = f.order;
   const path = o.operation_routes.find(row => row.product_coefficient != null).path;

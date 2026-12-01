@@ -14,7 +14,7 @@ export const permissionOptions = [
   { key: 'production', label: '生产管理', description: '查看全部生产单、派单、生产草稿、领料补料退料申请、分批登记及结束生产' },
   { key: 'operation_accept', label: '工序验收', description: '填写绑定工序的验收单并确认放行，仍需相应生产单登记权限' },
   { key: 'production_register', label: '本组生产登记', description: '仅查看派给所属生产组或本人的生产单，并登记产量和耗料' },
-  { key: 'production_registration_edit', label: '编辑员工登记信息', description: '调整有权查看的生产单中待结算产出登记的用料和差异原因' },
+  { key: 'production_registration_edit', label: '编辑员工登记信息', description: '在有权查看的生产单中调整待结算产出的用料和差异原因，或更正尚未验收或结算的后处理登记次数' },
   { key: 'finance', label: '财务管理', description: '收付款、欠款、库存成本及毛利报表' },
   { key: 'data_io', label: '数据导入导出', description: '物料批量导入及单据 CSV 导出' },
 ];

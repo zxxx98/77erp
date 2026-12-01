@@ -231,6 +231,11 @@ export function listProductionOrders(db, warehouseId, query = {}, costs = false,
   });
 }
 
+function editableRegistrationRuns(order, row) {
+  return order.status === 'in_progress' && row.status === 'pending' && row.acceptance_id == null &&
+    row.endpoint === 'operations/report' && order.operation_routes.some(route => route.path === row.path && route.product_coefficient != null);
+}
+
 function editableRegistrationInputs(order, row, input, orderItems, readStockProduct) {
   if (row.kind !== 'settlement' || row.endpoint === 'operations/report') return [];
   const staged = row.endpoint === 'stages/complete';
@@ -327,7 +332,8 @@ export function getProductionOrder(db, warehouseId, id, costs = false, user) {
       const input = JSON.parse(body);
       const actual_inputs=registrationRequirements(order,input,row.endpoint).filter(item=>['material','semi'].includes(item.kind)).map(({key,kind,name,unit,path,quantity})=>({key,kind,name,unit,path,...quantityFields(quantity)}));
       const editable_inputs = editableRegistrationInputs(order, row, input, orderItems, readStockProduct);
-      return {...row, actual_inputs, editable_inputs, input_adjustments:input.input_adjustments||[], initial_issues:JSON.parse(row.initial_issues), quantity:input.quantity??input.completed_quantity, note:input.note||''};
+      return {...row, actual_inputs, editable_inputs, editable_runs: editableRegistrationRuns(order, row),
+        run_adjustments: input.run_adjustments || [], input_adjustments:input.input_adjustments||[], initial_issues:JSON.parse(row.initial_issues), quantity:input.quantity??input.completed_quantity, note:input.note||''};
     });
     order.flow_progress = productionFlowProgress(order, registrations);
     order.captured_at = new Date().toISOString();
@@ -379,7 +385,7 @@ export function installProduction(app, db, options = {}) {
         if (path.startsWith('/api/production-orders')) {
           const read = ['GET','HEAD'].includes(req.method) && /^\/api\/production-orders(?:\/\d+(?:\/stages\/batches|\/operation-workers|\/operations\/(?:reports|acceptance-template|acceptances\/\d+))?)?$/.test(path);
           const operationReport = req.method === 'POST' && /^\/api\/production-orders\/\d+\/operations\/report$/.test(path);
-          const registrationAction = req.method === 'POST' && /^\/api\/production-orders\/\d+\/operations\/registrations\/\d+\/(?:approve|cancel|inputs)$/.test(path);
+          const registrationAction = req.method === 'POST' && /^\/api\/production-orders\/\d+\/operations\/registrations\/\d+\/(?:approve|cancel|inputs|runs)$/.test(path);
           const register = operationReport || req.method === 'POST' && /^\/api\/production-orders\/\d+\/(?:stages\/)?complete$/.test(path);
           if (!hasPermission(req.user, 'production')) {
             if (!isGroupProductionWorker(req.user) || (!read && !register && !registrationAction && !operationPrices && !syncPrices)) fail('需要生产管理权限。', 403);
@@ -538,6 +544,7 @@ export function installProduction(app, db, options = {}) {
     if (!worker) fail('请选择有效作业员工。');
     const body={...req.body,worker_id:worker.id};
     delete body.operation_acceptance;
+    delete body.run_adjustments;
     const order=current(req),existing=pendingRows(order);
     const initialIssues=registrationIssueState(order,[...existing,{id:(existing.at(-1)?.id??0)+1,status:'pending',body:JSON.stringify(body),endpoint:path.split('/').slice(4).join('/')}]).rows.at(-1).issues;
     const group=productionRegistrationGroup(req.user,order);
@@ -608,6 +615,30 @@ export function installProduction(app, db, options = {}) {
     const settlement_errors=reconcileRegistrations(req);
     return {...current(req),settlement_errors};
   },true));
+  const requireRegistrationEditor = req => {
+    if (!hasPermission(req.user, 'production_registration_edit')) fail('需要编辑员工登记信息权限。', 403);
+  };
+  const saveRegistrationBody = (req, row, body) => {
+    db.prepare('UPDATE production_operation_registrations SET body=? WHERE id=?').run(JSON.stringify(body), row.id);
+    db.prepare('UPDATE production_orders SET updated_at=?,updated_by_name=? WHERE id=?').run(new Date().toISOString(), actor(req), row.production_id);
+    return current(req);
+  };
+  app.post('/api/production-orders/:id/operations/registrations/:registrationId/runs', route(req => {
+    const order = current(req);
+    version(req, order);
+    const row = registrationRow(req);
+    if (!editableRegistrationRuns(order, row)) fail('只能调整尚未验收或结算的后处理登记次数。', 409);
+    const body = JSON.parse(row.body);
+    const previous = body.quantity;
+    body.quantity = req.body.quantity;
+    validateRegistration({ ...req, operationRegistrar: row, validatingRegistration: true, body: { ...body, version: order.version } },
+      registrationHandlers.get(row.endpoint));
+    if (body.quantity === previous) return order;
+    body.run_adjustments = [...(body.run_adjustments || []), {
+      at: new Date().toISOString(), by: actor(req), previous, quantity: body.quantity,
+    }];
+    return saveRegistrationBody(req, row, body);
+  }, true, requireRegistrationEditor));
   app.post('/api/production-orders/:id/operations/registrations/:registrationId/inputs',route(req=>{
     const order=current(req); version(req,order); const row=registrationRow(req);
     if(order.status==='void'||row.status!=='pending'||row.kind!=='settlement'||row.endpoint==='operations/report') fail('只能调整待结算产出登记的用料。',409);
@@ -627,12 +658,8 @@ export function installProduction(app, db, options = {}) {
     const replay={...req,operationRegistrar:row,body:{...body,version:order.version}};
     validateRegistration(replay,registrationHandlers.get(row.endpoint));
     body.input_adjustments=[...(body.input_adjustments||[]),{at:new Date().toISOString(),by:actor(req),previous,items:entries.map(item=>({quantity:item.quantity,variance_reason:item.variance_reason||''}))}];
-    db.prepare('UPDATE production_operation_registrations SET body=? WHERE id=?').run(JSON.stringify(body),row.id);
-    db.prepare('UPDATE production_orders SET updated_at=?,updated_by_name=? WHERE id=?').run(new Date().toISOString(),actor(req),order.id);
-    return current(req);
-  },true,req=>{
-    if(!hasPermission(req.user,'production_registration_edit')) fail('需要编辑员工登记信息权限。',403);
-  }));
+    return saveRegistrationBody(req, row, body);
+  },true,requireRegistrationEditor));
   app.post('/api/production-orders/:id/operations/registrations/:registrationId/cancel',route(req=>{
     const order=current(req);version(req,order);const row=registrationRow(req);
     if(row.registered_by!==req.user.id&&!hasPermission(req.user,'production')&&!hasPermission(req.user,'operation_accept')) fail('仅登记人或有权限的人员可以取消登记。',403);
