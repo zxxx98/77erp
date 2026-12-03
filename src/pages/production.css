@@ -137,6 +137,7 @@
 .production-list-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .production-list-title .ant-tag { margin: 0; }
 .production-list-output { margin: 10px 0 6px; font-size: 14px; }
+.production-orders-table .erp-col-actions .btn { white-space: nowrap; }
 .production-progress-item { padding: 20px 0; border-bottom: 1px solid var(--border); }
 .production-progress-item:last-child { border-bottom: 0; padding-bottom: 0; }
 .production-progress-item-main { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 12px; font-size: 14px; }
