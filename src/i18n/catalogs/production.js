@@ -15,6 +15,7 @@ export default {
   'production.registration.issuedBalance': ['本单已领可用', 'Issued balance', 'Đã cấp còn lại'],
   'production.registration.sourceProduction': ['本单自制', 'Made on this order', 'Tự sản xuất trong lệnh'],
   'production.registration.sourceStock': ['仓库领用', 'Issued from warehouse', 'Đã cấp từ kho'],
+  'production.registration.stockReplacement': ['按当前余额预计从已领补料使用：{{name}} {{quantity}} {{unit}}。结算时重新计算。', 'Based on current balances, estimated use from issued supplemental stock: {{name}} {{quantity}} {{unit}}. Recalculated at settlement.', 'Theo số dư hiện tại, dự kiến dùng vật tư bổ sung đã cấp: {{name}} {{quantity}} {{unit}}. Số lượng được tính lại khi quyết toán.'],
   'production.registration.inputsHint': ['请按实际用量填写，数量支持最多 4 位小数或分数；调整数量须填写差异原因。保存后仍需核对结算，不会立即扣料。', 'Enter actual consumption as a decimal with up to 4 places or a fraction, and explain quantity changes. Saving does not settle or consume materials.', 'Nhập lượng thực tế với tối đa 4 chữ số thập phân hoặc phân số và lý do thay đổi. Lưu không tự quyết toán hoặc trừ vật tư.'],
   'production.registration.inputsSaved': ['用料已更新，请核对后结算。', 'Inputs updated; reconcile when ready.', 'Đã cập nhật vật tư; hãy đối soát khi sẵn sàng.'],
   'production.registration.inputHistory': ['用料调整记录', 'Input adjustment history', 'Lịch sử điều chỉnh vật tư'],
