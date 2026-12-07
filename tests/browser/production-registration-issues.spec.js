@@ -88,6 +88,28 @@ for (const device of ['desktop', 'mobile', 'pwa']) test(`${device} adjusts recor
   }
 });
 
+for (const device of ['desktop', 'Pixel 7', 'pwa']) test(`${device} labels the source of a single recorded input`, async ({ page, browser }) => {
+  const context = device === 'desktop' ? page.context() : await browser.newContext({ locale: 'zh-CN',
+    ...devices[device === 'pwa' ? 'iPhone 13' : device], serviceWorkers: device === 'pwa' ? 'allow' : 'block' });
+  if (device !== 'desktop') page = await context.newPage();
+  await dismissApprovalNotices(page);
+  const f = await productionIssuesFixture(undefined, { staged: true });
+  try {
+    const order = f.ok(await f.complete(f.order, 5, [['1', 10]]));
+    const [name, value] = f.cookie.split('=');
+    await context.addCookies([{ name, value, url: f.base }]);
+    await page.goto(`${f.base}/#production?order=${order.id}`);
+    await page.locator('.registration-record-summary').click();
+    await page.getByRole('button', { name: '调整本次用料', exact: true }).click();
+    const editor = page.getByRole('region', { name: '调整本次用料', exact: true });
+    await expect(editor.locator('.registration-input-source')).toHaveText(['本单自制']);
+    await expect(editor.getByLabel(/本次用量.*本单自制/)).toHaveValue('10');
+  } finally {
+    if (device !== 'desktop') await context.close();
+    await f.close();
+  }
+});
+
 for (const device of ['desktop', 'Pixel 7', 'pwa']) test(`${device} groups editable inputs by material and preserves the original input order on save`, async ({ page, browser }) => {
   const context = device === 'desktop' ? page.context() : await browser.newContext({ locale: 'zh-CN',
     ...devices[device === 'pwa' ? 'iPhone 13' : device], serviceWorkers: device === 'pwa' ? 'allow' : 'block' });

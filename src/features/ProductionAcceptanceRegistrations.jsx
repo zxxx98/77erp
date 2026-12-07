@@ -11,17 +11,12 @@ import { productionUsesFraction } from '../../shared/production.js';
 import { formatExactQuantity, registrationQuantityInput } from '../../shared/exact-quantity.js';
 import './production-registration.css';
 
-function RegistrationInputEditor({ inputs, draft, disabled, onChange, onSave, onCancel }) {
+function RegistrationInputEditor({ inputs, draft, disabled, showSources, onChange, onSave, onCancel }) {
   const groups = new Map();
-  const sourcesByName = new Map();
   inputs.forEach((item, index) => {
     const key = item.product_id == null ? `row:${index}` : `${item.part_index}:${item.product_id}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push({ item, index });
-    if (item.source) {
-      if (!sourcesByName.has(item.name)) sourcesByName.set(item.name, new Set());
-      sourcesByName.get(item.name).add(item.source);
-    }
   });
   const locale = getFormatLocale();
   const quantityLabel = t('production.registration.inputQuantity');
@@ -47,7 +42,7 @@ function RegistrationInputEditor({ inputs, draft, disabled, onChange, onSave, on
             </dl>
           </header>
           {rows.map(({ item, index }) => {
-            const source = item.source && sourcesByName.get(item.name)?.size > 1
+            const source = showSources && item.source
               ? t(item.source === 'production' ? 'production.registration.sourceProduction' : 'production.registration.sourceStock') : '';
             const position = item.path.startsWith('@stock:') ? item.stage_path : item.path;
             const identity = [item.barcode, source, position].filter(Boolean);
@@ -175,7 +170,7 @@ export function ProductionAcceptanceRegistrations({order,data,onSaved,path,pendi
               <Button disabled={action.busy} onClick={() => { setEditing(null); action.setError(''); }}>{t('production.registration.cancelInputs')}</Button>
             </div>
           </section>}
-          {canEditInputs&&editing?.id===row.id&&<RegistrationInputEditor inputs={row.editable_inputs} draft={editing.items} disabled={action.busy}
+          {canEditInputs&&editing?.id===row.id&&<RegistrationInputEditor inputs={row.editable_inputs} draft={editing.items} disabled={action.busy} showSources={!!order.stage_workflow}
             onChange={(index, changes) => setEditing(previous => ({ ...previous, items: previous.items.map((item, i) => i === index ? { ...item, ...changes } : item) }))}
             onSave={saveInputs} onCancel={() => setEditing(null)} />}
           {!!row.initial_issues?.length&&<section className="registration-record-section"><h3>{t('production.registration.originalIssues')}</h3>{row.initial_issues.map(issue=><p key={issue.key}>{issue.name} · {t('production.registration.missing',{quantity:formatExactQuantity(issue.missing_quantity_fraction||issue.missing_quantity,getFormatLocale()),unit:issue.unit})}</p>)}</section>}
