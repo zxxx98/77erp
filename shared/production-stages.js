@@ -1,7 +1,7 @@
 import { bomRequiredQuantity } from './bom.js';
 import { materialQuantity } from './quantity.js';
 import { calculateBomNodes, supplyFraction } from './bom-expansion.js';
-import { exactBomQuantity, exactMultiply, exactQuantity, exactMin, exactMax, exactSubtract, exactAdd, exactNumber, quantityInput, registrationQuantityInput } from './exact-quantity.js';
+import { exactBomQuantity, exactMultiply, exactQuantity, exactCompare, exactMin, exactMax, exactSubtract, exactAdd, exactNumber, quantityInput, registrationQuantityInput } from './exact-quantity.js';
 
 export function stageExactStandardQuantity(item, outputQuantity) {
   if (item.is_supplemental_input) return 0;
@@ -53,6 +53,10 @@ export function productionStageItems(order, path) {
   return [...direct, ...extras.map(item => ({ ...item, path: `@stock:${path || 'root'}:${item.product_id}`, parent_path: path,
     usage_mode: 'stock', quantity: 0, quantity_fraction: '', loss_rate: 0, loss_method: order.loss_method,
     bom_base_quantity: 1, is_supplemental_input: true }))];
+}
+
+export function stageVarianceItems(items) {
+  return items.filter(item => !item.is_supplemental_input || exactCompare(exactQuantity(item, 'actual_quantity'), 0) > 0);
 }
 
 export function stageInputCanBeZero(item, items) {

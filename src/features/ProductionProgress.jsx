@@ -8,6 +8,7 @@ import { useLocale } from '../i18n/react.jsx';
 import { t, getFormatLocale } from '../i18n/index.js';
 import { addQuantity } from '../../shared/quantity.js';
 import { pooledProductionStages } from '../../shared/production-pools.js';
+import { stageVarianceItems } from '../../shared/production-stages.js';
 import { exactAdd, exactNumber, exactQuantity } from '../../shared/exact-quantity.js';
 import { OperationPrice } from './OperationPrice.jsx';
 
@@ -74,7 +75,7 @@ export function ProductionProgress({ order, busy, onRegister, onHistory, onOpera
                 </tr>
               </thead>
               <tbody>
-                {layer.items.map(item => <tr className="stage-cumulative-input" key={item.path}>
+                {stageVarianceItems(layer.items).map(item => <tr className="stage-cumulative-input" key={item.path}>
                   <td className="erp-cell-main"><strong>{item.name}</strong></td>
                   <td className="erp-col-num" data-label={t('production.cumulativeActual')}>{count(item.actual_quantity)} {item.unit}</td>
                   <td className="erp-col-num" data-label={t('production.cumulativeStandard')}>{item.standard_quantity == null ? '—' : `${count(item.standard_quantity)} ${item.unit}`}</td>

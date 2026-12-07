@@ -15,7 +15,7 @@ import { useQuery } from '../queries.js';
 import { api } from '../api.js';
 import { addQuantity } from '../../shared/quantity.js';
 import { parseExactQuantity as parseQuantity, exactQuantity, exactCompare, exactNumber, formatExactQuantity, quantityInput } from '../../shared/exact-quantity.js';
-import { stageExactStandardQuantity, stageDisplayStandardQuantity, stageStandardQuantity, stageInputCanBeZero, stageInputDefaults } from '../../shared/production-stages.js';
+import { stageExactStandardQuantity, stageDisplayStandardQuantity, stageStandardQuantity, stageInputCanBeZero, stageInputDefaults, stageVarianceItems } from '../../shared/production-stages.js';
 import { scrapExpectedQuantity, validateScrapActuals } from '../../shared/scrap.js';
 import { ScrapOutputs } from './ScrapOutputs.jsx';
 import { PostProcessingFinishNotice } from './PostProcessingFinishNotice.jsx';
@@ -312,7 +312,7 @@ export function ProductionStages({ order, data, canRegister, canVoid, canReceive
                         </tr>
                       </thead>
                       <tbody>
-                        {item.items.map(input => <tr className="stage-cumulative-input" key={input.path}>
+                        {stageVarianceItems(item.items).map(input => <tr className="stage-cumulative-input" key={input.path}>
                           <td className="erp-cell-main"><strong>{input.name}</strong></td>
                           <td className="erp-col-num" data-label={pt("production.cumulativeActual")}>{count(input.actual_quantity)} {input.unit}</td>
                           <td className="erp-col-num" data-label={pt("production.cumulativeStandard")}>{input.standard_quantity == null ? pt("production.outsideCalculationRange") : `${count(input.standard_quantity)} ${input.unit}`}</td>
