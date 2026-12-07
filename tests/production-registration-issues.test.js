@@ -6,45 +6,21 @@ import { productionIssuesFixture } from './helpers/production-issues.js';
 const pending = o => o.operation_registrations.filter(row => row.status === 'pending');
 const missing = (o, product) => o.registration_issues.find(row => row.product_id === product)?.missing_quantity ?? 0;
 
-test('a pending stage registration uses later issued semi-finished stock for its shortage and records both sources', async t => {
+test('later issued semi-finished stock does not replace a recorded self-produced input', async t => {
   const f = await productionIssuesFixture(t, { staged: true });
   let o = f.ok(await f.complete(f.order, 4, [['1.1', 12]], { path: '1' }));
   o = f.ok(await f.complete(o, 5, [['1', 10]]));
   const row = pending(o)[0];
-  assert.equal(missing(o, f.semi), 6);
-  f.db.prepare('UPDATE products SET stock=6, inventory_value_cents=600 WHERE id=?').run(f.semi);
-  let added = await f.supplement(o, [[f.semi, 4]]);
-  assert.equal(missing(added.order, f.semi), 6);
-  o = await f.confirm(added.doc);
-  assert.equal(missing(o, f.semi), 2);
-  assert.equal(pending(o)[0].stock_replacements[0].quantity, 4);
-  added = await f.supplement(o, [[f.semi, 2]]);
-  o = await f.confirm(added.doc);
-  assert.equal(missing(o, f.semi), 0);
-  o = f.ok(await f.reconcile(o));
-  assert.equal(o.pending_registration_count, 0);
-  const inputs = f.db.prepare(`SELECT i.usage_mode,i.quantity FROM production_stage_inputs i
-    JOIN production_stage_batches b ON b.id=i.batch_id WHERE b.production_id=? AND b.path='' AND i.product_id=? ORDER BY i.usage_mode`).all(o.id, f.semi);
-  assert.deepEqual(inputs.map(({usage_mode,quantity})=>({usage_mode,quantity})), [{usage_mode:'explode',quantity:4},{usage_mode:'stock',quantity:6}]);
-  const saved = JSON.parse(f.db.prepare('SELECT body FROM production_operation_registrations WHERE id=?').get(row.id).body);
-  assert.equal(saved.stock_resolution.original_allocations[0].quantity, 10);
-  f.ok(await f.request('/backup/preview', { backup: f.ok(await f.request('/backup')) }));
-});
-
-test('pending registrations do not count the same supplemental balance twice', async t => {
-  const f = await productionIssuesFixture(t, { staged: true });
-  let o = f.ok(await f.complete(f.order, 4, [['1.1', 12]], { path: '1' }));
-  o = f.ok(await f.complete(o, 5, [['1', 10]]));
-  o = f.ok(await f.complete(o, 5, [['1', 10]]));
   f.db.prepare('UPDATE products SET stock=6, inventory_value_cents=600 WHERE id=?').run(f.semi);
   const added = await f.supplement(o, [[f.semi, 6]]);
   o = await f.confirm(added.doc);
-  const rows = pending(o).sort((a,b) => a.id-b.id);
-  assert.equal(rows[0].issues.length, 0);
-  assert.equal(rows[1].issues.find(issue => issue.product_id === f.semi).missing_quantity, 10);
-  o = f.ok(await f.reconcile(o));
+  assert.equal(missing(o, f.semi), 6);
+  const response = await f.command(`/production-orders/${o.id}/operations/registrations/${row.id}/approve`, {version:o.version});
+  assert.equal(response.status, 409);
+  assert.match(response.data.error, /缺少 6/);
+  o = await f.get();
   assert.equal(o.pending_registration_count, 1);
-  assert.equal(missing(o, f.semi), 10);
+  assert.equal(o.items.find(item => item.product_id === f.semi).available_quantity, 6);
 });
 
 for (const staged of [false,true]) test(`pending ${staged?'stage':'order'} inputs can be corrected without replacing or posting the registration`, async t => {

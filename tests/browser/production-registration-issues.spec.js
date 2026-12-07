@@ -2,6 +2,31 @@ import { test, expect, devices } from '@playwright/test';
 import { productionIssuesFixture } from '../helpers/production-issues.js';
 import { confirmFinishPipeline, dismissApprovalNotices } from './production-ui-helpers.js';
 
+for (const device of ['desktop', 'Pixel 7', 'pwa']) test(`${device} shows settlement errors inside the selected registration`, async ({page,browser}) => {
+  const context = device === 'desktop' ? page.context() : await browser.newContext({locale:'zh-CN',
+    ...devices[device === 'pwa' ? 'iPhone 13' : device], serviceWorkers:device === 'pwa' ? 'allow' : 'block'});
+  if (device !== 'desktop') page = await context.newPage();
+  await dismissApprovalNotices(page);
+  const f = await productionIssuesFixture();
+  try {
+    let order = f.ok(await f.complete(f.order,12,[[f.raw,24],[f.other,12]]));
+    order = f.ok(await f.complete(order,13,[[f.raw,26],[f.other,13]]));
+    const [name,value] = f.cookie.split('=');
+    await context.addCookies([{name,value,url:f.base}]);
+    await page.goto(`${f.base}/#production?order=${order.id}`);
+    const records = page.getByRole('region',{name:'登记与待处理问题'});
+    const first = records.locator('.registration-record').nth(0);
+    await first.locator('.registration-record-summary').click();
+    await first.getByRole('button',{name:'核对并结算',exact:true}).click();
+    await expect(first.getByRole('alert')).toContainText('登记仍有待处理问题');
+    await expect(records.locator('.registration-record').nth(1).getByRole('alert')).toHaveCount(0);
+    await expect(records.locator(':scope > [role="alert"]')).toHaveCount(0);
+  } finally {
+    if (device !== 'desktop') await context.close();
+    await f.close();
+  }
+});
+
 for(const device of ['desktop','mobile','pwa']) test(`${device} corrects pending consumption and settles without replacing the registration`,async({page,browser})=>{
   const context=device==='desktop'?page.context():await browser.newContext({locale:'zh-CN',...devices[device==='mobile'?'Pixel 7':'iPhone 13'],serviceWorkers:device==='pwa'?'allow':'block'});
   if(device!=='desktop') page=await context.newPage();

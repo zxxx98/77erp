@@ -1,5 +1,5 @@
 import { productionFlowProgress, productionFlowView } from '../shared/production-flow.js';
-import { registrationIssueState, registrationRequirements, resolveRegistrationStockInputs } from '../shared/production-registration-issues.js';
+import { registrationIssueState, registrationRequirements } from '../shared/production-registration-issues.js';
 import { operationInput } from './process-routes.js';
 import { productionPostProcessingTable } from './post-processing-tables.js';
 import { createOperationAcceptanceService, assertOperationAcceptancePermission, operationAcceptanceNode, saveOperationAcceptance } from './operation-acceptance.js';
@@ -564,19 +564,13 @@ export function installProduction(app, db, options = {}) {
     if(row.status!=='pending'||row.kind==='acceptance'&&row.acceptance_id===null&&!req.operationAcceptance) fail('此登记已经处理或尚未验收，请刷新后核对。',409);
     const fn=registrationHandlers.get(row.endpoint);
     if(!fn) fail('登记类型无效。');
-    const originalBody=JSON.parse(row.body);
-    const resolvedBody=resolveRegistrationStockInputs(order,originalBody,row.endpoint);
-    const replay={...req,settledAcceptanceId:row.acceptance_id,operationRegistrar:row,body:{...resolvedBody,version:order.version}};
+    const replay={...req,settledAcceptanceId:row.acceptance_id,operationRegistrar:row,body:{...JSON.parse(row.body),version:order.version}};
     validateRegistration(replay,fn);
     const issues=registrationIssueState(order,[row]).rows[0].issues;
     if(issues.length) fail(`登记仍有待处理问题：${issues.map(i=>`${i.name}缺少 ${i.missing_quantity_fraction||i.missing_quantity} ${i.unit}`).join('、')}。`,409);
     // Mark resolved before replay so completion checks cannot count this row twice.
     db.prepare("UPDATE production_operation_registrations SET status='approved',resolved_by_name=?,resolved_at=? WHERE id=?").run(actor(req),new Date().toISOString(),row.id);
     fn(replay);
-    if (JSON.stringify(originalBody)!==JSON.stringify(resolvedBody)) {
-      resolvedBody.stock_resolution={original_allocations:originalBody.auto_overflow?originalBody.allocations:originalBody.items, at:new Date().toISOString(), by:actor(req)};
-      db.prepare('UPDATE production_operation_registrations SET body=? WHERE id=?').run(JSON.stringify(resolvedBody),row.id);
-    }
     if (row.kind==='acceptance' && req.operationAcceptance) db.prepare('UPDATE production_operation_registrations SET acceptance_id=? WHERE id=?').run(req.operationAcceptance.id,row.id);
   };
   app.post('/api/production-orders/:id/operations/registrations/:registrationId/approve',route(req=>{

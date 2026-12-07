@@ -83,6 +83,7 @@ export function ProductionAcceptanceRegistrations({order,data,onSaved,path,pendi
   const {can,user}=usePermissions(), action=useBusiness(), acceptance=useOperationAcceptance();
   const canEditRegistration = can('production_registration_edit');
   const [editing,setEditing]=useState(null);
+  const [errorRowId,setErrorRowId]=useState(null);
   const matchesPath = row => path === undefined || row.path === path;
   const scoped = (order.operation_registrations || []).filter(matchesPath);
   const counts = order.registration_counts?.filter(matchesPath).reduce((sum, row) => ({
@@ -93,18 +94,18 @@ export function ProductionAcceptanceRegistrations({order,data,onSaved,path,pendi
   if (!counts.total || (pendingOnly && !rows.length)) return null;
   const locale = getFormatLocale();
   const formatNumber = new Intl.NumberFormat(locale);
-  const reconcile=()=>action.run(async()=>{
+  const reconcile=()=>{setErrorRowId(null); return action.run(async()=>{
     const result=await action.send(`/production-orders/${order.id}/operations/registrations/reconcile`,{schema_version:2,stage_schema_version:1,operation_schema_version:1,version:order.version},{warehouseId:data.warehouse_id});
     await onSaved(result,t(result.pending_registration_count?'production.registration.stillPending':'production.registration.settled'));
     if(result.settlement_errors?.length) action.setError(result.settlement_errors.map(row=>row.error).join('\n'));
-  });
-  const resolve=(row,kind)=>action.run(async()=>{
+  });};
+  const resolve=(row,kind)=>{setErrorRowId(row.id); return action.run(async()=>{
     const endpoint=`/production-orders/${order.id}/operations/registrations/${row.id}/${kind}`;
     const body=kind==='approve'&&row.kind!=='settlement'&&row.acceptance_id==null?await acceptance.enrich(endpoint,{path:row.path,operation_node_id:row.node_id,quantity:row.quantity},{warehouseId:data.warehouse_id}):{};
     const result=await action.send(endpoint,{schema_version:2,stage_schema_version:1,operation_schema_version:1,version:order.version,...body},{warehouseId:data.warehouse_id});
     await onSaved(result,t(kind==='approve'?(row.kind==='settlement'?'production.registration.settled':'route.registrationPassed'):'route.registrationCancelled'));
-  });
-  const saveRuns = () => action.run(async () => {
+  });};
+  const saveRuns = () => { setErrorRowId(editing.id); return action.run(async () => {
     const quantity = Number(editing.runs);
     if (!/^\d+$/.test(editing.runs.trim()) || !Number.isSafeInteger(quantity) || quantity < 1) throw new Error(t('production.postProcessingInteger'));
     const result = await action.send(`/production-orders/${order.id}/operations/registrations/${editing.id}/runs`, {
@@ -112,13 +113,13 @@ export function ProductionAcceptanceRegistrations({order,data,onSaved,path,pendi
     }, { warehouseId: data.warehouse_id });
     setEditing(null);
     await onSaved(result, t('production.registration.runsSaved'));
-  });
-  const saveInputs=()=>action.run(async()=>{
+  }); };
+  const saveInputs=()=>{setErrorRowId(editing.id); return action.run(async()=>{
     const items=editing.items.map(item=>({quantity:item.quantity === item.initialQuantity ? item.originalQuantity : item.quantity.includes('/')?item.quantity:item.quantity.trim()===''?null:Number(item.quantity),variance_reason:item.variance_reason}));
     const result=await action.send(`/production-orders/${order.id}/operations/registrations/${editing.id}/inputs`,{schema_version:2,stage_schema_version:1,operation_schema_version:1,version:editing.version,items},{warehouseId:data.warehouse_id});
     setEditing(null);
     await onSaved(result,t('production.registration.inputsSaved'));
-  });
+  });};
   return <section className="bom-section production-acceptance-registrations" aria-label={t('production.registration.pendingRecords')}>
     {acceptance.dialog}
     <header className="registration-records-header">
@@ -127,6 +128,7 @@ export function ProductionAcceptanceRegistrations({order,data,onSaved,path,pendi
       })}</span></h2>
       {can('production') && rows.some(awaitsSettlement) && <Button disabled={action.busy} onClick={reconcile}>{t('production.registration.reconcileAll')}</Button>}
     </header>
+    {action.error&&errorRowId===null&&<p role="alert" className="form-error">{action.error}</p>}
     <p className="bom-hint">{t('production.registration.pendingHint')}</p>
     {(order.registration_issues||[]).map(issue=><p className="bom-hint" key={issue.key}>{t(`production.registration.issue.${issue.kind}`)} · {issue.name} · {t('production.registration.missing',{quantity:formatExactQuantity(issue.missing_quantity_fraction||issue.missing_quantity,getFormatLocale()),unit:issue.unit})}</p>)}
     {!pendingOnly && rows.length < counts.total && <p className="bom-hint">{t('production.registration.recordsShown', { shown: formatNumber.format(rows.length) })}</p>}
@@ -171,22 +173,21 @@ export function ProductionAcceptanceRegistrations({order,data,onSaved,path,pendi
             </div>
           </section>}
           {canEditInputs&&editing?.id===row.id&&<RegistrationInputEditor inputs={row.editable_inputs} draft={editing.items} disabled={action.busy} showSources={!!order.stage_workflow}
-            onChange={(index, changes) => setEditing(previous => ({ ...previous, items: previous.items.map((item, i) => i === index ? { ...item, ...changes } : item) }))}
-            onSave={saveInputs} onCancel={() => setEditing(null)} />}
+            onChange={(index, changes) => { action.setError(''); setEditing(previous => ({ ...previous, items: previous.items.map((item, i) => i === index ? { ...item, ...changes } : item) })); }}
+            onSave={saveInputs} onCancel={() => { setEditing(null); action.setError(''); }} />}
           {!!row.initial_issues?.length&&<section className="registration-record-section"><h3>{t('production.registration.originalIssues')}</h3>{row.initial_issues.map(issue=><p key={issue.key}>{issue.name} · {t('production.registration.missing',{quantity:formatExactQuantity(issue.missing_quantity_fraction||issue.missing_quantity,getFormatLocale()),unit:issue.unit})}</p>)}</section>}
-          {row.stock_replacements?.map(item=><p className="bom-hint" key={item.path}>{t('production.registration.stockReplacement',{name:item.name,quantity:formatExactQuantity(item.quantity_fraction||item.quantity,locale),unit:item.unit})}</p>)}
           {row.issues?.map(issue=><p className="bom-hint" key={issue.key}>{t(`production.registration.issue.${issue.kind}`)} · {issue.name} · {t('production.registration.missing',{quantity:formatExactQuantity(issue.missing_quantity_fraction||issue.missing_quantity,getFormatLocale()),unit:issue.unit})}</p>)}
+          {action.error&&errorRowId===row.id&&<p role="alert" className="form-error">{action.error}</p>}
           {row.status==='pending'&&order.status!=='void'&&<div className="registration-record-actions bom-actions">
             {(settlement?can('production'):can('operation_accept'))&&<Button kind="primary" disabled={action.busy} onClick={()=>resolve(row,'approve')}>{t(settlement?'production.registration.reconcile':'route.inspectRegistration')}</Button>}
             {canEditRuns && <Button disabled={action.busy || editing?.id === row.id}
-              onClick={() => setEditing({ id: row.id, version: order.version, runs: String(row.quantity) })}>{t('production.registration.editRuns')}</Button>}
-            {canEditInputs&&<Button disabled={action.busy||editing?.id===row.id} onClick={()=>setEditing({id:row.id,version:order.version,items:row.editable_inputs.map(item=>({quantity:registrationInputValue(order,item),initialQuantity:registrationInputValue(order,item),originalQuantity:item.quantity,variance_reason:item.variance_reason}))})}>{t('production.registration.editInputs')}</Button>}
+              onClick={() => { action.setError(''); setEditing({ id: row.id, version: order.version, runs: String(row.quantity) }); }}>{t('production.registration.editRuns')}</Button>}
+            {canEditInputs&&<Button disabled={action.busy||editing?.id===row.id} onClick={()=>{action.setError(''); setEditing({id:row.id,version:order.version,items:row.editable_inputs.map(item=>({quantity:registrationInputValue(order,item),initialQuantity:registrationInputValue(order,item),originalQuantity:item.quantity,variance_reason:item.variance_reason}))});}}>{t('production.registration.editInputs')}</Button>}
             {(row.registered_by===user.id||can('production')||can('operation_accept'))&&<Button disabled={action.busy} onClick={()=>resolve(row,'cancel')}>{t('route.cancelRegistration')}</Button>}
           </div>}
         </div>
       </Disclosure></li>;
     })}
     </ol>}
-    {action.error&&<p role="alert" className="form-error">{action.error}</p>}
   </section>;
 }
