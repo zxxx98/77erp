@@ -32,8 +32,8 @@ import { useQuery, queryPath } from '../queries.js';
 import { usePermissions } from '../permissions.jsx';
 import { PageHeading, Button, Badge, QueryStatus, Modal } from '../components/common.jsx';
 import { Dropdown, Select } from '../Dropdown.jsx';
-import { parseQuantity, quantityUnits, QUANTITY_SCALE, materialQuantity, validQuantity } from '../../shared/quantity.js';
-import { parseExactQuantity, exactQuantity, exactCompare, formatExactQuantity, quantityInput } from '../../shared/exact-quantity.js';
+import { parseQuantity, materialQuantity, validQuantity } from '../../shared/quantity.js';
+import { parseExactQuantity, exactQuantity, exactCompare, exactMax, exactSubtract, formatExactQuantity, quantityInput } from '../../shared/exact-quantity.js';
 import { bomShortage } from '../../shared/bom.js';
 import { canEditProductionPlan, productionActualDefault, productionItemQuantity, validateProductionPlan, validateProductionCompletion, productionMaterialAnalysis, resolveCustomerPartNumber } from '../../shared/production.js';
 import { scrapExpectedQuantity, validateScrapActuals } from '../../shared/scrap.js';
@@ -55,7 +55,15 @@ import { ProductionMaterialLedger } from '../features/ProductionMaterialLedger.j
 import { ProductionFinishPipeline } from '../features/ProductionFinishPipeline.jsx';
 import { money as formatMoney, currencySymbol } from '../app/format.js';
 
-const count = value => typeof value === 'string' && value.includes('/') ? value : Number(value).toLocaleString(getFormatLocale(), { maximumFractionDigits: 4 });
+const count = value => formatExactQuantity(value, getFormatLocale());
+const amount = (row, key) => count(exactQuantity(row, key));
+function pendingReceiptHint(order) {
+  if (!order || order.status === 'void') return '';
+  return [
+    order.pending_receipt_quantity > 0 && pt('production.receiptPendingHint', { quantity: amount(order, 'pending_receipt_quantity'), unit: order.unit }),
+    order.pending_stage_receipt_count > 0 && pt('production.stageReceiptsPending', { count: order.pending_stage_receipt_count }),
+  ].filter(Boolean).join(' · ');
+}
 const money = value => `${currencySymbol()}${formatMoney(value / 100)}`;
 const time = value => new Date(value).toLocaleString(getFormatLocale(), { hour12: false });
 const statusBadge = status => <Badge tone={status === 'completed' ? 'green' : status === 'draft' ? 'blue' : 'orange'}>{productionStatusLabels[status]}</Badge>;
@@ -134,10 +142,10 @@ function Materials({ rows, complete, disabled, onQuantity, onReason, completedQu
                 </FormField>
               </div>
             </td>}
-            {!complete && showActual && <td className="erp-col-num" data-label={pt("production.actualUsage3")}><span>{count(row.actual_quantity)} {row.unit}</span></td>}
+            {!complete && showActual && <td className="erp-col-num" data-label={pt("production.actualUsage3")}><span>{amount(row, 'actual_quantity')} {row.unit}</span></td>}
             {hasStockCol && <td className="erp-col-num" data-label={issued ? pt("production.issuedBalance") : pt("production.bookStock")}>
               {row.product && (issued || row.product.stock !== undefined) ? <div className="erp-cell-stack">
-                <span>{count(issued ? row.available_quantity : row.product.stock)} {row.unit}</span>
+                <span>{issued ? amount(row, 'available_quantity') : amount(row.product, 'stock')} {row.unit}</span>
                 {shortage > 0 && <strong className="bom-shortage">{issued ? pt("production.supplementNeeded") : pt("production.shortage")} {count(shortage)} {row.unit}</strong>}
               </div> : '—'}
             </td>}
@@ -159,7 +167,7 @@ function ProductionBatches({ order, costs, canVoid, canReceive, disabled, onVoid
   return <section className="panel bom-section production-batches" aria-label={pt("production.completionBatches")}>
     <h2>{pt("production.completionBatches")}</h2><p className="bom-hint">{pt("production.cumulativeOutputAndUsageIncludeValidBatchesOnly")}</p>
     {order.batches.map(batch => <article key={batch.id} className="production-batch">
-      <div className="bom-section-heading"><strong>{pt("production.batch")} {batch.batch_number} {pt("production.batchSuffix")} {count(batch.completed_quantity)} {order.unit}</strong><Badge tone={batch.status !== 'active' ? 'gray' : batchReceived(batch) ? 'green' : 'orange'}>{batch.status !== 'active' ? pt("production.batchVoided") : batchReceived(batch) ? (batch.receipt_required ? pt("production.received") : pt("production.receivedHistoricalBatch")) : pt("production.pendingReceipt")}</Badge></div>
+      <div className="bom-section-heading"><strong>{pt("production.batch")} {batch.batch_number} {pt("production.batchSuffix")} {amount(batch, 'completed_quantity')} {order.unit}</strong><Badge tone={batch.status !== 'active' ? 'gray' : batchReceived(batch) ? 'green' : 'orange'}>{batch.status !== 'active' ? pt("production.batchVoided") : batchReceived(batch) ? (batch.receipt_required ? pt("production.received") : pt("production.receivedHistoricalBatch")) : pt("production.pendingReceipt")}</Badge></div>
       <small>{pt("production.registeredBy")}{batch.created_by_name || pt("production.history")} · {batch.production_group_name || pt("production.ungrouped")} · {time(batch.created_at)}{costs && pt("production.materialCost2", { v0: money(batch.total_cost_cents) })}</small>
       {batch.note && <p className="production-note">{batch.note}</p>}
       {batch.status === 'void' && <p className="bom-hint">{pt("production.voided")}{batch.voided_by_name} · {time(batch.voided_at)} · {batch.void_reason}</p>}
@@ -184,7 +192,7 @@ function ProductionBatches({ order, costs, canVoid, canReceive, disabled, onVoid
             {batch.items.map(item => <tbody className="production-batch-material" key={item.product_id}>
               <tr>
                 <td className="erp-cell-main"><strong>{item.name}</strong></td>
-                <td className="erp-col-num" data-label={pt("production.actualUsage3")}><span>{count(item.actual_quantity)} {item.unit}</span></td>
+                <td className="erp-col-num" data-label={pt("production.actualUsage3")}><span>{amount(item, 'actual_quantity')} {item.unit}</span></td>
                 {costs && <td className="erp-col-num" data-label={pt("production.materialCost")}><span>{money(item.cost_cents)}</span></td>}
               </tr>
               <tr className="erp-subrow">
@@ -546,7 +554,7 @@ export function Production({ data, initialBom, onChanged, onNavigate, onSwitchWa
                   <div className="erp-cell-stack"><strong>{item.name}</strong><small>{item.barcode}</small></div>
                 </td>
                 <td className="erp-col-num" data-label={pt("production.plannedRequirement")}><span>{count(item.total_planned_quantity ?? item.planned_quantity)} {item.unit}</span></td>
-                <td className="erp-col-num" data-label={pt("production.issuedBalance")}><span>{count(item.available_quantity)} {item.unit}</span></td>
+                <td className="erp-col-num" data-label={pt("production.issuedBalance")}><span>{amount(item, 'available_quantity')} {item.unit}</span></td>
                 <td className="erp-cell-full" data-label={`${label}${pt("production.quantity")}${item.unit}）`}>
                   <div className="erp-inline-field">
                     <AntInput aria-label={pt("production.quantity2", { v0: item.name, v1: label })} inputMode="text" value={editor.items.find(row => row.product_id === item.product_id).quantity} disabled={action.busy}
@@ -649,7 +657,7 @@ export function Production({ data, initialBom, onChanged, onNavigate, onSwitchWa
               <label>{pt("production.productionNote")}<AntInput.TextArea aria-label={pt("production.productionNote")} rows={2} maxLength={500} value={editor.note} disabled={action.busy} onChange={e => update({ note: e.target.value })} /></label></div>
             <p className="bom-hint">{pt("production.netUsageStandardLossRateAndMethodAre")}{editor.kind === 'new' || source.material_workflow ? pt("production.startingProductionRequestsMaterialsStockIsDeductedAfter") : pt("production.thisHistoricalOrderVerifiesActualUsageAndDeducts")}</p>
           </> : editor.kind === 'complete' ? <>
-            <p className="bom-hint">{pt("production.plannedOutput2")} {count(detail.planned_quantity)} {unit}{pt("production.acceptedToDate")} {count(detail.completed_quantity ?? 0)} {unit}{pt("production.enterThisBatchOnlyActualUsageDefaultsFrom")}</p>
+            <p className="bom-hint">{pt("production.plannedOutput2")} {count(detail.planned_quantity)} {unit}{pt("production.acceptedToDate")} {amount(detail, 'completed_quantity')} {unit}{pt("production.enterThisBatchOnlyActualUsageDefaultsFrom")}</p>
             <label className="production-output">{pt("production.acceptedProductQuantity")}{unit}）<FormField value={editor.completed_quantity} required label={pt("production.acceptedProductQuantity2")}><AntInput aria-label={pt("production.acceptedProductQuantity2")} inputMode="text"  disabled={action.busy} value={editor.completed_quantity}  onChange={e => update({ completed_quantity: e.target.value })} /></FormField></label>
             {editor.operation_node_id && <OperationWorkerSelect order={detail} warehouseId={data.warehouse_id} value={editor.worker_id} onChange={worker_id => setEditor(previous => ({ ...previous, worker_id }))} disabled={action.busy} />}
             <p className="bom-hint">{pt("production.registerAcceptedOutputToCreateAPendingReceipt")}</p>
@@ -710,6 +718,7 @@ export function Production({ data, initialBom, onChanged, onNavigate, onSwitchWa
     </div>;
   }
 
+  const receiptHint = pendingReceiptHint(detail);
   if (detail) return <div className="bom-page production-page production-detail-page">
     {heading(pt("production.productionOrderDetails"), detail.number)}{notices}
     <div className="production-detail-header">
@@ -781,12 +790,12 @@ export function Production({ data, initialBom, onChanged, onNavigate, onSwitchWa
     </section>}
     <section className="panel production-status-panel" aria-label={pt("production.productionReceiptProgress")}>
       <div className="production-summary">
-        <div className="production-metric-main"><small>{pt("production.cumulativeOutput")}</small><strong>{count(exactQuantity(detail, 'completed_quantity'))} <small>/ {count(detail.planned_quantity)} {detail.unit}</small></strong>{detail.status === 'completed' && <p>{pt('production.settledOutput')}: {count(detail.settled_completed_quantity)} {detail.unit}</p>}</div>
-        <div><small>{pt("production.pendingReceipt")}</small><strong>{count(detail.pending_receipt_quantity ?? 0)} {detail.unit}</strong></div>
-        <div><small>{pt("production.received")}</small><strong>{count(detail.received_quantity ?? 0)} {detail.unit}</strong></div>
+        <div className="production-metric-main"><small>{pt("production.cumulativeOutput")}</small><strong>{amount(detail, 'completed_quantity')} <small>/ {count(detail.planned_quantity)} {detail.unit}</small></strong>{detail.status === 'completed' && <p>{pt('production.settledOutput')}: {amount(detail, 'settled_completed_quantity')} {detail.unit}</p>}</div>
+        <div><small>{pt("production.pendingReceipt")}</small><strong>{amount(detail, 'pending_receipt_quantity')} {detail.unit}</strong></div>
+        <div><small>{pt("production.received")}</small><strong>{amount(detail, 'received_quantity')} {detail.unit}</strong></div>
       </div>
       <progress className="production-progress-bar" aria-label={pt('production.outputProgress')} max={Number(detail.planned_quantity) || 1} value={Math.min(Number(detail.planned_quantity), Number(detail.completed_quantity || 0))} />
-      <div className="production-progress-caption"><span>{pt('production.plannedOutput2')} {count(detail.planned_quantity)} {detail.unit}</span><span>{pt('production.remainingPlan')} {count(Math.max(0, quantityUnits(detail.planned_quantity) - quantityUnits(detail.completed_quantity ?? 0)) / QUANTITY_SCALE)} {detail.unit}</span></div>
+      <div className="production-progress-caption"><span>{pt('production.plannedOutput2')} {count(detail.planned_quantity)} {detail.unit}</span><span>{pt('production.remainingPlan')} {count(exactMax(0, exactSubtract(detail.planned_quantity, exactQuantity(detail, 'completed_quantity'))))} {detail.unit}</span></div>
       {detail.pending_registration_count>0&&<p className="bom-hint">{pt('production.registration.pendingCount',{count:detail.pending_registration_count})}</p>}
       {detail.output_completion_confirmed && <p className="bom-hint">{pt('production.outputRegistrationLocked')}</p>}
     </section>
@@ -803,7 +812,7 @@ export function Production({ data, initialBom, onChanged, onNavigate, onSwitchWa
       <h2>{pt('production.nextSteps')}</h2>
       <p className="production-state-hint">{pt(`production.next_${detail.status}`)}</p>
       {detail.status !== 'void' && detail.material_documents?.some(doc => doc.status === 'pending') && <div className="production-task"><span>{pt('production.materialRequestPending')}</span><Button onClick={() => setDetailTab('materials')}>{pt('production.viewMaterialRequest')}</Button></div>}
-      {detail.status !== 'void' && detail.pending_receipt_quantity > 0 && <div className="production-task"><span>{pt('production.receiptPendingHint', { quantity: count(detail.pending_receipt_quantity), unit: detail.unit })}</span><Button onClick={() => setDetailTab('records')}>{pt('production.viewPendingReceipts')}</Button></div>}
+      {receiptHint && <div className="production-task"><span>{receiptHint}</span><Button onClick={() => setDetailTab('records')}>{pt('production.viewPendingReceipts')}</Button></div>}
       {detail.status === 'completed' && detail.material_workflow === 1 && detail.items.some(item => item.available_quantity > 0) && <div className="production-task"><span>{pt('production.unusedMaterialsRemainVerifyAndRequestAReturn')}</span><Button onClick={() => setDetailTab('materials')}>{pt('production.materialsTab')}</Button></div>}
       {management && detail.status === 'in_progress' && (finishState.blocked || canOpenFinish) && <>
         <div className="production-task"><span>{pt('production.finishWhenReady')}</span><Button disabled={action.busy || !canOpenFinish} onClick={finishOrder}>{pt('production.endProduction')}</Button></div>
@@ -914,11 +923,18 @@ export function Production({ data, initialBom, onChanged, onNavigate, onSwitchWa
       <Button disabled={action.busy || registration.busy} onClick={registration.openScanner}>{pt("production.scanToRegister")}</Button>
       {management && <Button kind="primary" icon={Plus} disabled={action.busy} onClick={() => begin({ kind: 'new', order_number: '', customer_id: null, customer_name: '', delivery_date: '', note: '', planned_quantity: '1', plan: null })}>{pt("production.newProductionOrder")}</Button>}
     </PageHeading>{notices}
-    <section className="panel bom-section"><div className="production-list-shortcuts" role="group" aria-label={pt('production.quickFilters')}>
-      {['all', 'draft', 'awaiting_materials', 'in_progress', 'pending_receipt', 'completed', 'void'].map(value => <Button key={value} aria-pressed={status === value} onClick={() => { setStatus(value); setOffset(0); }}>{value === 'all' ? pt('production.allStatuses') : value === 'pending_receipt' ? pt('production.pendingReceipt') : productionStatusLabels[value]}</Button>)}
-    </div><div className="bom-list-filters production-order-filters">
-      <AntInput type="search" aria-label={pt("production.searchProductionOrders")} placeholder={pt("production.searchOrderNumberProductCodeOrRecipe")} maxLength={100} value={q} onChange={e => { setQ(e.target.value); setOffset(0); }} />
-    </div><QueryStatus query={list} />
+    <section className="panel bom-section">
+      <div className="production-order-filters">
+        <div className="production-list-shortcuts" role="group" aria-label={pt('production.quickFilters')}>
+          {['all', 'draft', 'awaiting_materials', 'in_progress', 'pending_receipt', 'completed', 'void'].map(value => (
+            <button type="button" key={value} aria-pressed={status === value} onClick={() => { setStatus(value); setOffset(0); }}>
+              {value === 'all' ? pt('production.allStatuses') : value === 'pending_receipt' ? pt('production.pendingReceipt') : productionStatusLabels[value]}
+            </button>
+          ))}
+        </div>
+        <AntInput type="search" aria-label={pt("production.searchProductionOrders")} placeholder={pt("production.searchOrderNumberProductCodeOrRecipe")} maxLength={100} value={q} onChange={e => { setQ(e.target.value); setOffset(0); }} />
+      </div>
+      <QueryStatus query={list} />
       <div className="production-list">
         {!!list.result?.orders.length && <div className="erp-table-wrap erp-table-mobile-stack">
           <table className="erp-table production-orders-table" aria-label={pt("production.productionOrders")}>
@@ -949,10 +965,10 @@ export function Production({ data, initialBom, onChanged, onNavigate, onSwitchWa
                 <td data-label={pt("production.statusCol")}>{statusBadge(order.status)}</td>
                 <td data-label={pt("production.groupAssignmentCol")}>{productionAssignmentNames(order) || pt("production.ungrouped")}</td>
                 <td className="erp-col-num" data-label={pt("production.cumulativeOutput")}>
-                  <span className="production-list-output"><strong>{count(order.completed_quantity ?? 0)}</strong> / {count(order.planned_quantity)} {order.unit}</span>
+                  <span className="production-list-output"><strong>{amount(order, 'completed_quantity')}</strong> / {count(order.planned_quantity)} {order.unit}</span>
                 </td>
                 <td data-label={pt("production.nextSteps")}>
-                  <small className="production-list-next">{order.status !== 'void' && order.pending_receipt_quantity > 0 ? pt('production.receiptPendingHint', { quantity: count(order.pending_receipt_quantity), unit: order.unit }) : pt(`production.next_${order.status}`)}</small>
+                  <small className="production-list-next">{pendingReceiptHint(order) || pt(`production.next_${order.status}`)}</small>
                 </td>
                 <td className="erp-col-actions">
                   <div className="bom-actions">

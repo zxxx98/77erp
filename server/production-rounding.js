@@ -15,7 +15,8 @@ export function migrateProductionRounding(db) {
     basis_quantity REAL NOT NULL, basis_quantity_fraction TEXT NOT NULL DEFAULT '', basis_cost_cents INTEGER NOT NULL,
     status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','void')), created_at TEXT NOT NULL,
     created_by_name TEXT NOT NULL, voided_at TEXT, voided_by_name TEXT NOT NULL DEFAULT ''
-  ); CREATE INDEX IF NOT EXISTS production_rounding_order ON production_quantity_rounding(production_id,status);`);
+  ); CREATE INDEX IF NOT EXISTS production_rounding_order ON production_quantity_rounding(production_id,status);
+    CREATE INDEX IF NOT EXISTS production_rounding_receipt ON production_quantity_rounding(receipt_id) WHERE status='active';`);
 }
 
 export function productionRounding(db, orderId) {

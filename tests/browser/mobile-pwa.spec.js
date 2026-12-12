@@ -1,6 +1,7 @@
 import { browserPosition } from './position-helpers.js';
 import { ensureContact, chooseContact } from './contact-helpers.js';
 import { test, expect, devices } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 
 test.beforeAll(async ({ request }) => {
   const response = await request.post('/api/auth/setup', { data: { username: 'admin', password: 'Test-admin-123' } });
@@ -23,8 +24,30 @@ async function fixtureProduct(context, stock = 0) {
   const response = await context.request.post('/api/products', { data: { name, barcode: name, category: workspace.categories[0].name, category_id: workspace.categories[0].id, unit: '个', cost: 10, price: 20, threshold: 2 } });
   expect(response.ok()).toBe(true);
   const result = await response.json();
-  if (stock) expect((await context.request.post('/api/orders', { data: { type: 'in', partner: 'PWA初始供应商', items: [{ product_id: result.id, quantity: stock, price: 10 }] } })).ok()).toBe(true);
+  if (stock) {
+    const seed = await context.request.post('/api/orders', { data: { request_id: randomUUID(), type: 'in', partner: 'PWA初始供应商', items: [{ product_id: result.id, quantity: stock, price: 10 }] } });
+    expect(seed.ok()).toBe(true);
+    await approve(context, await seed.json());
+  }
   return { ...result, name };
+}
+
+async function approve(context, order, expected = 200) {
+  expect(order.status).toBe('pending');
+  const response = await context.request.post(`/api/orders/${order.id}/approve`, {
+    data: { request_id: randomUUID(), version: order.version },
+  });
+  expect(response.status(), await response.text()).toBe(expected);
+  return response.json();
+}
+
+async function confirmSubmission(page) {
+  const submitted = page.waitForResponse(r => r.url().endsWith('/api/orders') && r.request().method() === 'POST');
+  await page.getByRole('button', { name: '确认提交', exact: true }).click();
+  const response = await submitted;
+  expect(response.status()).toBe(201);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  return response.json();
 }
 
 async function addItem(page, product) {
@@ -70,33 +93,70 @@ test('mobile purchase and sale preserve quantity precision and the confirmation 
   await chooseContact(page, 'PWA采购供应商');
   await addItem(page, product);
   await page.getByRole('spinbutton', { name: `${product.name} 数量` }).fill('10.1234');
-  await page.getByRole('button', { name: '确认入库', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '确认入库？' })).toBeVisible();
-  const confirmation = await page.getByRole('dialog', { name: '确认入库？' }).boundingBox();
+  await page.getByRole('button', { name: '提交审核', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '提交审核' })).toBeVisible();
+  const confirmation = await page.getByRole('dialog', { name: '提交审核' }).boundingBox();
   const viewport = page.viewportSize();
   expect(confirmation.width).toBe(viewport.width);
   expect(confirmation.height).toBeLessThan(viewport.height / 2);
   await expect.poll(async () => {
-    const bounds = await page.getByRole('dialog', { name: '确认入库？' }).boundingBox();
+    const bounds = await page.getByRole('dialog', { name: '提交审核' }).boundingBox();
     return Math.abs(bounds.y + bounds.height - viewport.height);
   }).toBeLessThan(2);
   await page.getByRole('button', { name: '继续编辑', exact: true }).click();
   await expect(page.getByRole('spinbutton', { name: `${product.name} 数量` })).toHaveValue('10.1234');
-  await page.getByRole('button', { name: '确认入库', exact: true }).click();
-  await page.getByRole('button', { name: '确认提交', exact: true }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('button', { name: '提交审核', exact: true }).click();
+  const incoming = await confirmSubmission(page);
+  const stock = async () => (await (await context.request.get('/api/data')).json()).products.find(p => p.id === product.id).stock;
+  expect(await stock()).toBe(0);
+  await approve(context, incoming);
+  expect(await stock()).toBe(10.1234);
+  await page.reload();
   await page.getByRole('button', { name: '出库', exact: true }).click();
   await addItem(page, product);
   await page.getByRole('spinbutton', { name: `${product.name} 数量` }).fill('99');
-  await page.getByRole('button', { name: '确认出库', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('库存不足');
+  await page.getByRole('button', { name: '提交审核', exact: true }).click();
+  const excessive = await confirmSubmission(page);
+  expect((await approve(context, excessive, 409)).error).toContain('库存不足');
+  expect(await stock()).toBe(10.1234);
+  await page.getByRole('button', { name: '出库', exact: true }).click();
+  await addItem(page, product);
   await page.getByRole('spinbutton', { name: `${product.name} 数量` }).fill('0.0001');
-  await page.getByRole('button', { name: '确认出库', exact: true }).click();
-  await page.getByRole('button', { name: '确认提交', exact: true }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('button', { name: '提交审核', exact: true }).click();
+  const outgoing = await confirmSubmission(page);
+  expect(await stock()).toBe(10.1234);
+  await approve(context, outgoing);
   const data = await (await context.request.get('/api/data')).json();
   expect(data.products.find(p => p.id === product.id).stock).toBe(10.1233);
   expect(await savedDrafts(page)).toHaveLength(0);
+  await context.close();
+});
+
+test('mobile stock records keep the first row visible and combine type, time and approval filters', async ({ browser }) => {
+  const { context, page } = await mobile(browser, { viewport: { width: 375, height: 812 } });
+  const product = await fixtureProduct(context, 2);
+  await page.goto('/#purchases');
+  await page.reload();
+  const notice = page.getByRole('complementary', { name: '审核通知' });
+  await notice.getByRole('button', { name: '我知道了' }).click();
+  await expect(notice).toBeHidden();
+  const first = page.locator('.mw-order-list .mw-order-summary').first();
+  await expect(first).toBeVisible();
+  expect((await first.boundingBox()).y).toBeLessThan((await page.locator('.mw-tabs').boundingBox()).y);
+  await page.getByRole('searchbox').fill(product.name);
+  const choose = async (name, option) => {
+    const field = page.getByRole('combobox', { name, exact: true });
+    await field.click();
+    await page.getByRole('option', { name: option, exact: true }).click();
+    await expect(field).toHaveText(option);
+  };
+  await choose('单据时间', '近 7 天');
+  await choose('状态', '待审核');
+  await expect(first).toHaveCount(0);
+  await choose('状态', '已审核');
+  await expect(first).toContainText('PWA初始供应商');
+  await page.getByRole('group', { name: '单据类型' }).getByRole('button', { name: '出库', exact: true }).click();
+  await expect(first).toHaveCount(0);
   await context.close();
 });
 
@@ -114,7 +174,7 @@ test('drafts survive reload and offline editing, are isolated by warehouse and c
   await page.getByRole('button', { name: '继续编辑', exact: true }).click();
   await expect(page.getByRole('spinbutton', { name: `${product.name} 数量` })).toHaveValue('2.125');
   await context.setOffline(true);
-  await expect(page.getByRole('button', { name: '确认出库', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '提交审核', exact: true })).toBeDisabled();
   await page.getByRole('spinbutton', { name: `${product.name} 数量` }).fill('3.125');
   await page.getByRole('button', { name: '关闭弹窗', exact: true }).click();
   await page.getByRole('button', { name: '保存草稿并关闭', exact: true }).click();
@@ -153,7 +213,7 @@ test('a lost committed response is recovered across reload using the same reques
     const result = await route.fetch(); expect(result.status()).toBe(201);
     await route.abort('connectionfailed');
   });
-  await page.getByRole('button', { name: '确认出库', exact: true }).click();
+  await page.getByRole('button', { name: '提交审核', exact: true }).click();
   await page.getByRole('button', { name: '确认提交', exact: true }).click();
   await expect(page.getByRole('heading', { name: '提交结果待确认', exact: true })).toBeVisible();
   await expect(page.getByRole('spinbutton', { name: `${product.name} 数量` })).toBeDisabled();
@@ -167,6 +227,11 @@ test('a lost committed response is recovered across reload using the same reques
   await page.getByRole('button', { name: '核对并重试原提交', exact: true }).click();
   expect((await retry).postDataJSON()).toEqual(committedRequest);
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  const pending = await (await context.request.get('/api/data')).json();
+  expect(pending.products.find(p => p.id === product.id).stock).toBe(10);
+  const submissions = pending.orders.filter(o => o.type === 'out' && o.items.some(i => i.product_id === product.id));
+  expect(submissions).toHaveLength(1);
+  await approve(context, submissions[0]);
   const workspace = await (await context.request.get('/api/data')).json();
   expect(workspace.products.find(p => p.id === product.id).stock).toBe(8);
   expect(workspace.orders.filter(o => o.type === 'out' && o.items.some(i => i.product_id === product.id))).toHaveLength(1);
@@ -246,7 +311,7 @@ test('canceling installation does not report success and changing to an app wind
 test('session replacement isolates drafts by account and hides read-only employee actions and costs', async ({ browser }) => {
   const { context, page } = await mobile(browser);
   const username = `pwa-reader-${Date.now()}`;
-  expect((await context.request.post('/api/users', { data: { position_id: await browserPosition(context.request), username, employee_no: username, password: 'Reader-password-123', role: 'employee' } })).status()).toBe(201);
+  expect((await context.request.post('/api/users', { data: { position_id: await browserPosition(context.request, ['basic_view']), username, employee_no: username, password: 'Reader-password-123', role: 'employee' } })).status()).toBe(201);
   const product = await fixtureProduct(context, 2);
   await ensureContact(context.request, '仅管理员可见的草稿');
   await page.reload();
@@ -285,9 +350,9 @@ test('browser back closes nested confirmations and preserves a dirty mobile orde
   await page.reload();
   await page.getByRole('button', { name: '出库', exact: true }).click();
   await addItem(page, product);
-  await page.getByRole('button', { name: '确认出库', exact: true }).click();
+  await page.getByRole('button', { name: '提交审核', exact: true }).click();
   await page.goBack();
-  await expect(page.getByRole('dialog', { name: '确认出库？' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: '提交审核' })).toHaveCount(0);
   await expect(page.getByRole('spinbutton', { name: `${product.name} 数量` })).toHaveValue('1');
   await page.goBack();
   await expect(page.getByRole('dialog', { name: '保存本地草稿？' })).toBeVisible();
@@ -312,10 +377,13 @@ test('a session changed in another tab cannot reassign an open draft to the new 
   await page.getByRole('button', { name: '入库', exact: true }).click();
   await chooseContact(page, '原账号正在编辑');
   await expect.poll(async () => (await savedDrafts(page))[0]?.partner).toBe('原账号正在编辑');
-  await context.request.post('/api/auth/login', { data: { username, password: 'Second-password-123' } });
+  // The session check must work even if background notifications cannot load.
+  await page.route('**/api/todo-notifications', route => route.abort());
+  expect((await context.request.post('/api/auth/login', { data: { username, password: 'Second-password-123' } })).ok()).toBe(true);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.getByRole('heading', { name: '账号登录', exact: true })).toBeVisible();
-  expect((await savedDrafts(page)).every(draft => draft.userId === original.id)).toBe(true);
+  expect((await savedDrafts(page)).map(draft => draft.userId)).toEqual([original.id]);
+  await page.unroute('**/api/todo-notifications');
   await page.reload();
   await page.locator('.mw-tabs').getByRole('button', { name: '更多', exact: true }).click();
   await page.getByRole('button', { name: '本地草稿', exact: true }).click();
@@ -402,7 +470,7 @@ test('mobile bottom drawers fit their content and keep long forms usable in smal
   await page.getByRole('button', { name: '切换仓库', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeFocused();
-  await expect(dialog).toHaveCSS('border-top-left-radius', '22px');
+  await expect(dialog).toHaveCSS('border-top-left-radius', '6px');
   await expect(dialog).toHaveCSS('border-bottom-left-radius', '0px');
   // A short picker leaves the underlying page visible and doesn't open the keyboard.
   // Other suites may have added warehouses to this shared server, so the sheet is

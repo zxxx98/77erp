@@ -1,3 +1,4 @@
+import { listenForFetch } from './helpers/http-server.js';
 import { recordAndCancel } from './helpers/pending-registration.js';
 import { qualityChartEntries } from '../server/quality-charts.js';
 import ExcelJS from 'exceljs';
@@ -18,7 +19,7 @@ const modelPrices = { ...serial,
   price_tables: [{ id: 'model-b', name: 'B型号', prices: { cut: { unit_price: 3, currency: 'USD' }, out: { unit_price: 0, currency: 'USD' } } }],
 };
 async function fixture(t, { multi = false, graph = serial, routed = true, repeated = false, qualityStorage } = {}) {
-  const {app,db}=createApp(':memory:', {qualityStorage}); const server=app.listen(0,'127.0.0.1'); await new Promise(resolve=>server.once('listening',resolve));
+  const {app,db}=createApp(':memory:', {qualityStorage}); const server = await listenForFetch(app);
   t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));db.close();});
   let cookie;
   const request=async(path,body,options={})=>{const response=await fetch(`http://127.0.0.1:${server.address().port}/api${path}`,{method:options.method||(body===undefined?'GET':'POST'),headers:{'Content-Type':'application/json',Cookie:options.cookie||cookie||'','X-Warehouse-ID':String(options.warehouseId||1)},body:body===undefined?undefined:JSON.stringify(body)});return {status:response.status,data:await response.json(),cookie:response.headers.get('set-cookie')?.split(';')[0]};};

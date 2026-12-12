@@ -35,25 +35,49 @@ export function AuthGate({ children }) {
       setNotice(translate("system.login.has.expired.please.log.in.again"));
     };
     window.addEventListener("erp:unauthorized", unauthorized);
-    window.addEventListener('online', refresh);
-    window.addEventListener('erp:permissions-changed', refresh);
-    return () => { window.removeEventListener("erp:unauthorized", unauthorized); window.removeEventListener('online', refresh); window.removeEventListener('erp:permissions-changed', refresh); };
+    return () => window.removeEventListener("erp:unauthorized", unauthorized);
   }, []);
   useEffect(() => {
-    if (!state?.authenticated) return;
+    if (!state) {
+      window.addEventListener('online', refresh);
+      return () => window.removeEventListener('online', refresh);
+    }
+    if (!state.authenticated) return;
     const controller = new AbortController();
-    let checking = false;
+    let checking = false, requested = false;
     const inspect = async () => {
-      if (checking || !navigator.onLine || document.visibilityState !== 'visible') return;
+      if (controller.signal.aborted || !navigator.onLine || document.visibilityState !== 'visible') return;
+      if (checking) { requested = true; return; }
       checking = true;
-      try { const next = await api('/auth/status', { signal: controller.signal }); if (!controller.signal.aborted) setState(previous => previous?.permissions_version !== next.permissions_version || previous?.id !== next.id || previous?.access_mode !== next.access_mode || previous?.language !== next.language ? next : previous); }
-      catch {} finally { checking = false; }
+      try {
+        const next = await api('/auth/status', { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        // A session replaced in another tab must never adopt the open workspace.
+        if (!next.authenticated || next.id !== state.id) {
+          window.dispatchEvent(new Event('erp:unauthorized'));
+          return;
+        }
+        setState(previous => {
+          if (!previous?.authenticated || previous.id !== next.id) return previous;
+          return previous.permissions_version !== next.permissions_version || previous.access_mode !== next.access_mode ||
+            previous.language !== next.language ? next : previous;
+        });
+      } catch { /* Keep the current workspace available during a network outage. */ }
+      finally {
+        checking = false;
+        if (requested) { requested = false; void inspect(); }
+      }
     };
     const timer = setInterval(inspect, 15000);
-    window.addEventListener('focus', inspect); window.addEventListener('online', inspect);
+    const events = ['focus', 'online', 'erp:permissions-changed'];
+    for (const event of events) window.addEventListener(event, inspect);
     document.addEventListener('visibilitychange', inspect);
-    return () => { controller.abort(); clearInterval(timer); window.removeEventListener('focus', inspect); window.removeEventListener('online', inspect); document.removeEventListener('visibilitychange', inspect); };
-  }, [state?.authenticated]);
+    return () => {
+      controller.abort(); clearInterval(timer);
+      for (const event of events) window.removeEventListener(event, inspect);
+      document.removeEventListener('visibilitychange', inspect);
+    };
+  }, [state?.authenticated, state?.id]);
   const logout = async () => {
     await api("/auth/logout", { method: "POST" });
     window.dispatchEvent(new Event('erp:logout'));

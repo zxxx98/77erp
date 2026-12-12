@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { createApp } from '../../server/app.js';
+import { dismissApprovalNotices } from './production-ui-helpers.js';
 
 const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1';
 
@@ -25,6 +26,74 @@ async function fixture(page) {
   const draft = await post('/production-orders', { bom_id: parent.id, bom_version: parent.version, planned_quantity: 10, structure_token: plan.structure_token, note: '页签回归' });
   return { base, draft, post, db, close: async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); db.close(); } };
 }
+
+for (const locale of ['en-US', 'vi-VN']) test(`${locale} phone navigation keeps all warehouse and production destinations visible`, async ({ browser }) => {
+  const context = await browser.newContext({ locale, viewport: { width: 320, height: 750 }, userAgent: iphone, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  const f = await fixture(page);
+  try {
+    for (const route of ['production', 'inventory', 'purchases']) {
+      await page.goto(`${f.base}/#${route}`);
+      if (route === 'purchases') {
+        const tabs = page.locator('.order-category-tabs');
+        await expect(tabs.getByRole('tab')).toHaveCount(4);
+        await expect(tabs).toContainText(locale === 'vi-VN' ? 'Lịch sử nhập kho' : 'Stock-in records');
+        await expect(page.locator('.mw-record-filters').getByRole('combobox')).toHaveCount(2);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      }
+      const nav = page.locator('.mw-tabs');
+      await expect(nav.getByRole('button')).toHaveCount(6);
+      await expect(nav.locator('[aria-current="page"]')).toHaveCount(1);
+      await expect.poll(() => nav.locator('.adm-tab-bar-wrap').evaluate(wrap => wrap.scrollWidth <= wrap.clientWidth)).toBe(true);
+      for (const button of await nav.getByRole('button').all()) await expect(button).toBeInViewport({ ratio: 1 });
+    }
+  } finally { await f.close(); await context.close(); }
+});
+
+for (const mobile of [false, true]) test(`${mobile ? 'mobile' : 'desktop'} production separates pending semi-finished receipts and preserves fractional output`, async ({ page }) => {
+  if (mobile) {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.addInitScript(ua => Object.defineProperty(navigator, 'userAgent', { value: ua }), iphone);
+  }
+  const f = await fixture(page);
+  try {
+    await dismissApprovalNotices(page);
+    const path = `/production-orders/${f.draft.id}`;
+    const started = await f.post(`${path}/start`, { version: f.draft.version });
+    const issue = started.material_documents[0];
+    await f.post(`/production-material-documents/${issue.id}/confirm`, { version: issue.version });
+    const issued = await (await page.request.get(`${f.base}/api${path}`)).json();
+    const semi = await f.post(`${path}/stages/complete`, { version: issued.version, path: '1', completed_quantity: 4,
+      items: [{ path: '1.1', quantity: 12 }], scraps: [], finish_order: false });
+    const pending = await f.post(`${path}/stage-receipts`, { version: semi.version, path: '1', quantity: '1/3' });
+    await page.goto(`${f.base}/#production`);
+    const row = page.locator('.production-order-row');
+    await page.locator('.production-list-shortcuts').getByRole('button', { name: '待入库', exact: true }).click();
+    await expect(row).toContainText('半成品待入库 1 单');
+    await row.getByRole('button').click();
+    await expect(page.locator('.production-task').filter({ hasText: '半成品待入库 1 单' })).toBeVisible();
+    await page.getByRole('tab', { name: '物料', exact: true }).click();
+    await expect(page.locator('.production-ledger')).toBeVisible();
+    await expect(page.locator('.production-ledger .bom-shortage')).toHaveCount(0);
+    await f.post(`${path}/stages/complete`, { version: pending.version, path: '', completed_quantity: '1/3',
+      items: [{ path: '1', quantity: '2/3' }], scraps: [], finish_order: false });
+    await page.goto(`${f.base}/#production`);
+    await page.reload();
+    await expect(row.locator('.production-list-output')).toContainText('1/3');
+    await expect(row.locator('.production-list-next')).toContainText('待仓库入库 1/3 件 · 半成品待入库 1 单');
+    await row.getByRole('button').click();
+    await expect(page.locator('.production-summary')).toContainText('待入库1/3 件');
+    await expect(page.locator('.production-progress-caption')).toContainText('29/3 件');
+    await page.locator('.production-task').filter({ hasText: '半成品待入库' }).getByRole('button').click();
+    const tab = page.getByRole('tab', { name: '完工与入库' });
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(() => tab.evaluate(el => {
+      const strip = el.parentElement.getBoundingClientRect(), bounds = el.getBoundingClientRect();
+      return bounds.left >= strip.left - 1 && bounds.right <= strip.right + 1;
+    })).toBe(true);
+    await expect(page.locator('.production-batch').first()).toContainText('1/3 件');
+  } finally { await f.close(); }
+});
 
 for (const mode of ['desktop', 'mobile', 'pwa']) test(`${mode} production tabs preserve navigation and show a horizontal recipe tree`, async ({ page, browser }) => {
   test.setTimeout(60000);

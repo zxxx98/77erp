@@ -1,3 +1,4 @@
+import { listenForFetch } from './helpers/http-server.js';
 import { recordAndCancel } from './helpers/pending-registration.js';
 import { readonlyPositionId, grantPosition } from './helpers/positions.js';
 import { test } from 'node:test';
@@ -5,16 +6,24 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createApp } from '../server/app.js';
 import { migrateProduction } from '../server/production.js';
+import { productionPlanShortage } from '../shared/production.js';
+
+test('plan coverage counts consumed materials and outstanding issues without treating them as free stock', () => {
+  const order = { status: 'in_progress', planned_quantity: 5 };
+  const item = { planned_quantity: 8, total_planned_quantity: 10, issued_quantity: 10, available_quantity: 4, consumed_quantity: 6 };
+  assert.equal(productionPlanShortage(order, item), 0);
+  const returned = { ...item, returned_quantity_fraction: '2/3', pending_issue_quantity_fraction: '1/3' };
+  assert.equal(productionPlanShortage(order, returned), '1/3');
+  assert.equal(productionPlanShortage({ ...order, completed_quantity: 1 }, returned), '1/3');
+  assert.equal(productionPlanShortage({ ...order, completed_quantity: 5 }, returned), 0);
+  assert.equal(productionPlanShortage({ ...order, status: 'completed' }, returned), 0);
+  assert.equal(productionPlanShortage({ status: 'draft' }, { ...item, product: { stock: 9, stock_fraction: '28/3' } }), '2/3');
+  assert.equal(productionPlanShortage({ status: 'draft' }, { ...item, product: {} }), 0);
+});
 
 async function fixture(t) {
   const { app, db } = createApp(':memory:');
-  const server = app.listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));
-  // This Windows host allocates low ephemeral ports; fetch rejects reserved service ports.
-  const blocked = new Set([1719,1720,1723,2049,3659,4045,5060,5061,6000,6566,6665,6666,6667,6668,6669,6697,10080]);
-  while (server.address().port < 1024 || blocked.has(server.address().port)) {
-    await new Promise(resolve => server.close(resolve));
-    server.listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));
-  }
+  const server = await listenForFetch(app);
   t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); db.close(); });
   let cookie;
   const request = async (path, body, options = {}) => {

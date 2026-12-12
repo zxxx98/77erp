@@ -335,6 +335,7 @@ function StandardApp({ admin, onLogout }) {
   const currentNav = navItems.find((n) => n.id === page);
   const updateNotice = updatesAvailable ? <DataUpdateNotice onRefresh={reload} busy={refreshing} disabled={!!modal} /> : null;
   if (usesProductionWorkspace(user)) return <ProductionOnlyShell admin={user} onLogout={onLogout} />;
+  const approvalNotice = <TodoNotifications snapshot={todoNotifications.snapshot} onRefresh={todoNotifications.refresh} onOpen={() => navigate('todos')} />;
   return (
     <PermissionContext.Provider value={user}><div className="app-shell">
       {switching && <div className="warehouse-switch-loading" role="status"><LoadingIndicator size={48} />{translate("system.switching.warehouses")}</div>}
@@ -343,6 +344,7 @@ function StandardApp({ admin, onLogout }) {
         switchWarehouse={switchWarehouse} loading={loading} switching={switching} loadError={loadError} reload={reload} onSaved={saved} refreshing={refreshing}
         loggingOut={loggingOut} logout={logout}
         updateNotice={updateNotice}
+        approvalNotice={approvalNotice}
         announcementCount={announcementCount}
         renderSupplierReturns={renderSupplierReturns}
         renderTodos={() => <MyTodos data={data} onOpen={openTodo} />}
@@ -734,7 +736,7 @@ function StandardApp({ admin, onLogout }) {
           </AntButton>
         </div>
       )}
-      <TodoNotifications snapshot={todoNotifications.snapshot} onRefresh={todoNotifications.refresh} onOpen={() => navigate('todos')} />
+      {!mobileDevice && approvalNotice}
     </div></PermissionContext.Provider>
   );
 }

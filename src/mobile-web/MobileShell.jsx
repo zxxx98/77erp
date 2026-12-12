@@ -34,7 +34,7 @@ import { ProductBatchDialog } from '../pages/Products.jsx';
 import { orderStatusLabel } from '../features/OrderApprovals.jsx';
 import { OrderApprovalWorkspace } from '../features/OrderApprovalWorkspace.jsx';
 
-export function MobileShell({ mode, switchMode, user, data, page, navigate, openModal, openOrder, showProduct, showOrder, switchWarehouse, loading, switching, loadError, reload, onSaved, refreshing, loggingOut, logout, renderScanner, renderSupplierReturns, renderAnnouncements, renderQuality, renderBom, renderPayroll, renderProcessRoutes, renderProduction, renderTodos, announcementCount, updateNotice }) {
+export function MobileShell({ mode, switchMode, user, data, page, navigate, openModal, openOrder, showProduct, showOrder, switchWarehouse, loading, switching, loadError, reload, onSaved, refreshing, loggingOut, logout, renderScanner, renderSupplierReturns, renderAnnouncements, renderQuality, renderBom, renderPayroll, renderProcessRoutes, renderProduction, renderTodos, announcementCount, updateNotice, approvalNotice }) {
   useLocale();
   const { can } = usePermissions();
   const tabs = modeItems(mode, key => canNavigate(user, key)).filter(item => item.mobile);
@@ -88,6 +88,7 @@ export function MobileShell({ mode, switchMode, user, data, page, navigate, open
       <div className="mw-mode-bar"><ModeSwitch mode={mode} onChange={switchMode} disabled={switching || !ready} /></div>
     </div>
     <OfflineNotice />
+    {approvalNotice}
     <main className="mw-content" inert={switching}>
       {updateNotice}
       {loading && !ready ? <div className="mw-empty" role="status"><LoadingIndicator size={64} /><p>{translate("warehouse.reading.inventory")}</p></div> : <>
@@ -323,9 +324,17 @@ function OrderRecords({ data, initial, showOrder }) {
   };
   return <div className="mw-stack">
     <SearchField value={query} onChange={setQuery} label={translate("warehouse.search.document.number.dealing.unit.or.material")} />
-    <Chips label={translate("warehouse.document.type")} value={type} onChange={setType} options={ [['all', translate("warehouse.all.documents")], ['in', translate("warehouse.stock.in")], ['out', translate("warehouse.stock.out")], ['transfer', translate("warehouse.warehouse.transfer")], ['internal', translate("warehouse.internal.movement")]] } />
-    <Chips label={translate("warehouse.document.time")} value={period} onChange={setPeriod} options={ [['all', translate("warehouse.all.time")], ['7', translate("warehouse.last.7.days")], ['30', translate("warehouse.last.30.days")]] } />
-    <Chips label={translate('warehouse.status')} value={status} onChange={setStatus} options={['all','pending','active','rejected','cancelled','void'].map(key=>[key,translate(`stockApproval.${key}`)])} />
+    <div className="mw-record-filters">
+      <Chips label={translate("warehouse.document.type")} value={type} onChange={setType} options={ [['all', translate("warehouse.all.documents")], ['in', translate("warehouse.stock.in")], ['out', translate("warehouse.stock.out")], ['transfer', translate("warehouse.warehouse.transfer")], ['internal', translate("warehouse.internal.movement")]] } />
+      <Select aria-label={translate("warehouse.document.time")} listLabel={translate("warehouse.document.time")} value={period} onChange={setPeriod}>
+        <option value="all">{translate("warehouse.all.time")}</option>
+        <option value="7">{translate("warehouse.last.7.days")}</option>
+        <option value="30">{translate("warehouse.last.30.days")}</option>
+      </Select>
+      <Select aria-label={translate("warehouse.status")} listLabel={translate("warehouse.status")} value={status} onChange={setStatus}>
+        {['all','pending','active','rejected','cancelled','void'].map(key => <option key={key} value={key}>{translate(`stockApproval.${key}`)}</option>)}
+      </Select>
+    </div>
     <p className="mw-muted">{translate("warehouse.total.2")}{" "}{result ? result.total : '—'}{" "}{translate("warehouse.documents.loaded")}{" "}{orders.length}{" "}{translate("warehouse.documents")}</p>
     <Notice>{error || exportError}</Notice>{error && <Button onClick={retry}>{translate("warehouse.reload")}</Button>}{loading && <LoadingStatus>{translate("warehouse.reading.document")}</LoadingStatus>}
     {orders.length > 0 && <section className="mw-card mw-order-list">{orders.map(o => <OrderSummary key={o.id} order={o} onOpen={showOrder} />)}</section>}

@@ -1,4 +1,5 @@
 import { readonlyPositionId, grantPosition } from './helpers/positions.js';
+import { listenForFetch } from './helpers/http-server.js';
 import ExcelJS from 'exceljs';
 import sharp from 'sharp';
 import { test } from 'node:test';
@@ -18,7 +19,7 @@ async function fixture(t, dbPath = ':memory:', historicalProduction = true) {
     if (typeof reply === 'function') return await reply();
     return new Response(JSON.stringify({ choices: [{ message: reply || { content: '已生成操作预览，请核对并确认。' } }] }), { status: 200 });
   } });
-  const server = app.listen(0, '127.0.0.1'); await new Promise(r => server.once('listening', r));
+  const server = await listenForFetch(app);
   t.after(async () => { server.closeAllConnections(); await new Promise(r => server.close(r)); db.close(); });
   const request = async (cookie, path, body, method = body === undefined ? 'GET' : 'POST', warehouseId=1) => {
     const res = await fetch(`http://127.0.0.1:${server.address().port}/api${path}`, { method, headers: { ...(body instanceof FormData?{}:{'Content-Type': 'application/json'}), 'X-Warehouse-ID':String(warehouseId), ...(cookie ? { Cookie: cookie } : {}) }, body: body === undefined ? undefined : body instanceof FormData?body:JSON.stringify(body) });
@@ -1081,6 +1082,8 @@ test('AI reads awaiting warehouse approval and issued material balances without 
   const call = f.calls.at(-1).body;
   assert.ok(call.tools.find(tool => tool.function.name === 'search_production_orders').function.parameters.properties.status.enum.includes('awaiting_materials'));
   assert.ok(call.tools.find(tool => tool.function.name === 'search_production_orders').function.parameters.properties.status.enum.includes('pending_receipt'));
+  assert.match(call.tools.find(tool => tool.function.name === 'search_production_orders').function.description, /pending_stage_receipt_count.*半成品/);
+  assert.equal(JSON.parse(call.messages.find(message => message.role === 'tool').content).orders[0].pending_stage_receipt_count, 0);
   f.use('search_production_orders', { status: 'pending_receipt' }); await f.chat(f.staff);
   assert.deepEqual(JSON.parse(f.calls.at(-1).body.messages.find(message => message.role === 'tool').content).orders, []);
   assert.equal(JSON.parse(call.messages.find(message => message.role === 'tool').content).orders[0].status, 'awaiting_materials');

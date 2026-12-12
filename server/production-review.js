@@ -69,7 +69,8 @@ function syncRootBatchFromStage(db, order, stageBatch, components) {
   syncBatchScrapExpected(db, order, rootId, stageInputs.map(row => ({ product_id: row.product_id, quantity: exactQuantity(row) })));
   const receipt = db.prepare('SELECT id,status,total_cost_cents FROM production_receipts WHERE batch_id=?').get(rootId);
   if (receipt) {
-    db.prepare('UPDATE production_receipts SET total_cost_cents=? WHERE id=?').run(stageBatch.total_cost_cents, receipt.id);
+    db.prepare('UPDATE production_receipts SET total_cost_cents=?,updated_at=MAX(updated_at,?) WHERE id=? AND total_cost_cents<>?')
+      .run(stageBatch.total_cost_cents, new Date().toISOString(), receipt.id, stageBatch.total_cost_cents);
     db.prepare("UPDATE production_receipt_items SET cost_cents=? WHERE document_id=? AND kind='product'").run(stageBatch.total_cost_cents, receipt.id);
     if (receipt.status === 'confirmed' && costDiff !== 0) adjustProductCostForReceipt(db, order.product_id, costDiff, order.product_name);
   }
@@ -451,7 +452,8 @@ function recalculateStageLedger(db, req, order) {
       liveReceiptReservations.set(r.id, { source_batch_id: r.source_batch_id, qty: rQty, cost: newCost, parts });
       const costDiff = newCost - r.total_cost_cents;
       if (costDiff !== 0 || JSON.stringify(parts) !== r.components) {
-        db.prepare('UPDATE production_stage_receipts SET total_cost_cents=?,components=? WHERE id=?').run(newCost, JSON.stringify(parts), r.id);
+        db.prepare('UPDATE production_stage_receipts SET total_cost_cents=?,components=?,updated_at=MAX(updated_at,?) WHERE id=?')
+          .run(newCost, JSON.stringify(parts), new Date().toISOString(), r.id);
         if (r.status === 'confirmed' && costDiff !== 0) {
           const stage = stageProductByPath.get(byBatchId.get(r.source_batch_id).path);
           adjustProductCostForReceipt(db, stage.product_id, costDiff, stage.name);

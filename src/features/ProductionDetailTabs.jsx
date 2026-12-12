@@ -7,11 +7,19 @@ export function ProductionDetailTabs({ active, onChange, items }) {
   const id = useId();
   const [visited, setVisited] = useState(() => new Set([active]));
   useEffect(() => { setVisited(previous => previous.has(active) ? previous : new Set([...previous, active])); }, [active]);
+  useEffect(() => {
+    // Overview shortcuts can activate a tab outside the visible part of the strip.
+    const button = document.getElementById(`${id}-${active}`);
+    if (!button) return;
+    const strip = button.parentElement;
+    const bounds = strip.getBoundingClientRect(), tab = button.getBoundingClientRect();
+    if (tab.left < bounds.left) strip.scrollLeft -= bounds.left - tab.left;
+    else if (tab.right > bounds.right) strip.scrollLeft += tab.right - bounds.right;
+  }, [active, id]);
   const select = (key, target) => {
     setVisited(previous => new Set([...previous, key]));
     onChange(key);
     target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   };
   const keyboard = (event, index) => {
     const next = event.key === 'ArrowRight' ? (index + 1) % items.length

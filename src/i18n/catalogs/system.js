@@ -2855,6 +2855,12 @@ export default {
     "business model",
     "mô hình kinh doanh"
   ],
+  "system.nav.tasks": ["我的待办", "Tasks", "Cần làm"],
+  "system.nav.overview": ["工作台", "Home", "Tổng quan"],
+  "system.nav.materials": ["物料", "Items", "Vật tư"],
+  "system.nav.documents": ["单据", "Docs", "Chứng từ"],
+  "system.nav.routes": ["工艺路线", "Routes", "Quy trình"],
+  "system.nav.production": ["生产单", "Orders", "Sản xuất"],
   "system.dashboard": [
     "工作台",
     "Dashboard",

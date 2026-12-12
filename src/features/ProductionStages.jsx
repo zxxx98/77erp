@@ -14,7 +14,7 @@ import { useBusiness } from '../business-api.js';
 import { useQuery } from '../queries.js';
 import { api } from '../api.js';
 import { addQuantity } from '../../shared/quantity.js';
-import { parseExactQuantity as parseQuantity, exactQuantity, exactCompare, exactNumber, formatExactQuantity, quantityInput } from '../../shared/exact-quantity.js';
+import { parseExactQuantity as parseQuantity, exactQuantity, exactCompare, exactNumber, exactMax, exactSubtract, formatExactQuantity, quantityInput } from '../../shared/exact-quantity.js';
 import { stageExactStandardQuantity, stageDisplayStandardQuantity, stageStandardQuantity, stageInputCanBeZero, stageInputDefaults, stageVarianceItems } from '../../shared/production-stages.js';
 import { scrapExpectedQuantity, validateScrapActuals } from '../../shared/scrap.js';
 import { ScrapOutputs } from './ScrapOutputs.jsx';
@@ -22,7 +22,7 @@ import { PostProcessingFinishNotice } from './PostProcessingFinishNotice.jsx';
 import { outputRegistrationLocked, postProcessingFinishState } from '../production-registration.js';
 import './production-stages.css';
 
-const count = value => typeof value === 'string' && value.includes('/') ? value : Number(value ?? 0).toLocaleString(getFormatLocale(), { maximumFractionDigits: 4 });
+const count = value => formatExactQuantity(value, getFormatLocale());
 const time = value => new Date(value).toLocaleString(getFormatLocale(), { hour12: false });
 
 export function ProductionStageSummary({ order, onOpen, disabled }) {
@@ -142,7 +142,7 @@ export function ProductionStages({ order, data, canRegister, canVoid, canReceive
         {form.operation_node_id && <OperationWorkerSelect order={order} warehouseId={data.warehouse_id} value={form.worker_id} onChange={worker_id => patch({ worker_id })} disabled={locked} />}
         <h2>{stage.name}</h2><p className="stage-path">{pathLabel(stage)}</p>
         {stage.customer_part_number && <p className="production-customer-part-line"><span className="production-customer-part">{pt("production.customerPartNumber")}：{stage.customer_part_number}</span></p>}
-        <p className="bom-hint">{pt("production.planned")} {count(stage.planned_quantity)} {stage.unit}{pt("production.acceptedToDate")} {count(stage.completed_quantity)} {stage.unit}{pt("production.enterThisBatchSQuantity")}</p>
+        <p className="bom-hint">{pt("production.planned")} {count(stage.planned_quantity)} {stage.unit}{pt("production.acceptedToDate")} {count(exactQuantity(stage, 'completed_quantity'))} {stage.unit}{pt("production.enterThisBatchSQuantity")}</p>
         <p className="bom-hint">{pt('production.fractionRegistrationHint')}</p>
         <label className="production-output">{pt("production.acceptedBatchQuantity")}{stage.unit}）<Input aria-label={pt("production.acceptedBatchQuantity2")} inputMode="text" value={form.completed_quantity} disabled={locked} onChange={event => patch({ completed_quantity: event.target.value })} /></label>
         {Number(form.completed_quantity) + stage.completed_quantity > stage.planned_quantity && <p className="bom-warning">{pt("production.thisRegistrationWillExceedPlannedOutputVerifyActual")}</p>}
@@ -286,8 +286,8 @@ export function ProductionStages({ order, data, canRegister, canVoid, canReceive
               </td>
               <td className="erp-col-num" data-label={pt("production.planned")}>{count(item.planned_quantity)} {item.unit}</td>
               <td className="erp-col-num" data-label={pt("production.completed")}>{count(exactQuantity(item, 'completed_quantity'))} {item.unit}</td>
-              <td className="erp-col-num" data-label={pt("production.remainingPlan2")}>{count(Math.max(0, addQuantity(item.planned_quantity, -item.completed_quantity)))} {item.unit}</td>
-              <td className="erp-col-num" data-label={pt("production.suppliedToParent")}>{item.path !== '' ? `${count(item.consumed_quantity)} ${item.unit}` : '—'}</td>
+              <td className="erp-col-num" data-label={pt("production.remainingPlan2")}>{count(exactMax(0, exactSubtract(item.planned_quantity, exactQuantity(item, 'completed_quantity'))))} {item.unit}</td>
+              <td className="erp-col-num" data-label={pt("production.suppliedToParent")}>{item.path !== '' ? `${count(exactQuantity(item, 'consumed_quantity'))} ${item.unit}` : '—'}</td>
               <td className="erp-col-num" data-label={pt("production.availableInOrder")}>{item.path !== '' ? `${count(exactQuantity(item, 'available_quantity'))} ${item.unit}` : '—'}</td>
               <td className="erp-col-actions">
                 <div className="bom-actions">
@@ -314,7 +314,7 @@ export function ProductionStages({ order, data, canRegister, canVoid, canReceive
                       <tbody>
                         {stageVarianceItems(item.items).map(input => <tr className="stage-cumulative-input" key={input.path}>
                           <td className="erp-cell-main"><strong>{input.name}</strong></td>
-                          <td className="erp-col-num" data-label={pt("production.cumulativeActual")}>{count(input.actual_quantity)} {input.unit}</td>
+                          <td className="erp-col-num" data-label={pt("production.cumulativeActual")}>{count(exactQuantity(input, 'actual_quantity'))} {input.unit}</td>
                           <td className="erp-col-num" data-label={pt("production.cumulativeStandard")}>{input.standard_quantity == null ? pt("production.outsideCalculationRange") : `${count(input.standard_quantity)} ${input.unit}`}</td>
                           <td className="erp-col-num" data-label={pt("production.variance")}>{input.standard_quantity != null ? `${count(addQuantity(input.actual_quantity, -input.standard_quantity))} ${input.unit}` : '—'}</td>
                         </tr>)}

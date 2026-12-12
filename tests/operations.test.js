@@ -1,4 +1,5 @@
 import { approveFixtureOrder } from './helpers/approved-order.js';
+import { listenForFetch } from './helpers/http-server.js';
 import { assertRestoredBusiness } from './backup-assertions.js';
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -12,8 +13,7 @@ import { parseCSV, rowsToProducts, importTemplate } from "../src/data-files.js";
 
 async function fixture(t) {
   const { app, db } = createApp(":memory:");
-  const server = app.listen(0, "127.0.0.1");
-  await new Promise((resolve) => server.once("listening", resolve));
+  const server = await listenForFetch(app);
   t.after(async () => {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));

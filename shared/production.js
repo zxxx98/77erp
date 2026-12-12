@@ -40,6 +40,19 @@ export function productionActualDefault(item, quantity, order) {
 
 export const productionStatusLabels = { draft: '待生产', awaiting_materials: '待领料', in_progress: '生产中', completed: '已完工', void: '已作废' };
 
+// Plan coverage includes materials already consumed in lower stages and outstanding
+// requests. Only actual issues count towards the available balance at settlement.
+export function productionPlanShortage(order, item) {
+  const required = item.total_planned_quantity ?? exactQuantity(item, 'planned_quantity');
+  if (order.status === 'in_progress') {
+    if (exactCompare(exactQuantity(order, 'completed_quantity'), order.planned_quantity) >= 0) return 0;
+    const netIssued = exactSubtract(exactQuantity(item, 'issued_quantity'), exactQuantity(item, 'returned_quantity'));
+    return exactMax(0, exactSubtract(required, exactAdd(netIssued, exactQuantity(item, 'pending_issue_quantity'))));
+  }
+  if (!['draft', 'awaiting_materials'].includes(order.status) || item.product?.stock == null) return 0;
+  return exactMax(0, exactSubtract(required, exactQuantity(item.product, 'stock')));
+}
+
 export function canEditProductionPlan(order) {
   return order.status === 'draft' && !order.completed_at && !order.batches.length &&
     !order.material_documents.some(doc => doc.status !== 'cancelled' || doc.issues.length) &&

@@ -1,8 +1,9 @@
 import { expect } from '@playwright/test';
 
 export function dismissApprovalNotices(page) {
-  return page.addLocatorHandler(page.getByRole('complementary', { name: '审核通知' }), async notice => {
-    await notice.getByRole('button', { name: '我知道了', exact: true }).click();
+  // Collapse the floating desktop panel without acknowledging new approvals.
+  return page.addLocatorHandler(page.locator('html:not(.mobile-device) .todo-notice[data-expanded=true]'), async notice => {
+    await notice.getByRole('button', { name: /审核通知/ }).click();
   });
 }
 

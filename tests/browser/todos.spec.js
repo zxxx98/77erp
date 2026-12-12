@@ -23,6 +23,19 @@ for(const mobile of [false,true]) test(`${mobile?'mobile PWA shell':'desktop'} t
     await expect(tasks).toContainText('共 2 项待审核');
     await expect(notice).toContainText('收到 2 项新的审核申请');
     await expect(page.getByRole('complementary',{name:'审核通知'})).toHaveCount(1);
+    const toggle = notice.getByRole('button', { name: /审核通知/ });
+    await expect(toggle).toHaveAttribute('aria-expanded', String(!mobile));
+    if (mobile) {
+      await expect(notice.locator('ul')).toBeHidden();
+      await toggle.click();
+      await expect(notice.locator('ul')).toBeVisible();
+      const box = await notice.boundingBox();
+      expect(box.y + box.height).toBeLessThanOrEqual((await tasks.boundingBox()).y);
+    }
+    await toggle.click();
+    await expect(notice.locator('ul')).toBeHidden();
+    expect((await (await page.request.get(`${f.base}/api/todo-notifications`)).json()).total).toBe(2);
+    if (!mobile) await toggle.click();
     await notice.getByRole('button',{name:'查看待办',exact:true}).click();
     await page.reload();await expect(notice).toBeVisible();
     await page.route('**/api/todo-notifications/acknowledge',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'确认失败，请重试'})}),{times:1});

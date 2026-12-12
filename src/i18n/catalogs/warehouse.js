@@ -846,13 +846,13 @@ export default {
   ],
   "warehouse.check.the.warehousing.records.and.check.the.documents.to.be.stored": [
     "查看入库记录，核对成品和退料的待入库单据。",
-    "Check the warehousing records and check the documents to be stored for finished products and returned materials.",
-    "Kiểm tra hồ sơ nhập kho và kiểm tra các chứng từ cần lưu trữ đối với thành phẩm và vật tư trả lại."
+    "Review stock-in records and pending receipts for production output and returned materials.",
+    "Kiểm tra lịch sử nhập kho và các phiếu chờ nhập kho từ sản xuất hoặc trả vật tư."
   ],
   "warehouse.check.outbound.records.and.verify.production.picking.and.replenishment.applications": [
     "查看出库记录，核对生产领料和补料申请。",
-    "Check outbound records and verify production picking and replenishment applications.",
-    "Kiểm tra hồ sơ gửi đi và xác minh các ứng dụng chọn và bổ sung sản xuất."
+    "Review stock-out records and requests for initial and additional production materials.",
+    "Kiểm tra lịch sử xuất kho và các yêu cầu cấp vật tư ban đầu hoặc bổ sung cho sản xuất."
   ],
   "warehouse.view.all.inbound.and.outbound.documents.and.trace.materials.quantities.and": [
     "查看全部入出库单据，追溯物料、数量和往来单位。",
@@ -2116,33 +2116,33 @@ export default {
   ],
   "warehouse.warehousing.records": [
     "入库记录",
-    "Warehousing records",
-    "Hồ sơ kho bãi"
+    "Stock-in records",
+    "Lịch sử nhập kho"
   ],
   "warehouse.outbound.records": [
     "出库记录",
-    "Outbound records",
-    "Hồ sơ gửi đi"
+    "Stock-out records",
+    "Lịch sử xuất kho"
   ],
   "warehouse.document.record": [
     "单据记录",
-    "Document record",
-    "Hồ sơ chứng từ"
+    "Documents",
+    "Chứng từ"
   ],
   "warehouse.finished.products.awaiting.storage": [
     "生产待入库",
-    "Production awaiting receipt",
-    "Sản phẩm sản xuất chờ nhập kho"
+    "Pending production receipts",
+    "Chờ nhập từ sản xuất"
   ],
   "warehouse.returned.materials.awaiting.storage": [
     "退料待入库",
-    "Returned materials awaiting storage",
-    "Vật tư trả lại chờ bảo quản"
+    "Pending material returns",
+    "Vật tư trả chờ nhập kho"
   ],
   "warehouse.picking.replenishing.materials.to.be.shipped.out.of.the.warehouse": [
     "领料／补料待出库",
-    "Picking/replenishing materials to be shipped out of the warehouse",
-    "Chọn/bổ sung vật tư để vận chuyển ra khỏi kho"
+    "Pending material issues",
+    "Vật tư chờ xuất cho sản xuất"
   ],
   "warehouse.document.classification": [
     "单据分类",
@@ -2151,13 +2151,13 @@ export default {
   ],
   "warehouse.failed.to.read.to.do.quantity": [
     "待办数量读取失败",
-    "Failed to read to-do quantity",
+    "Could not load task counts",
     "Không đọc được số lượng việc cần làm"
   ],
   "warehouse.number.of.retries.to.be.done": [
     "重试待办数量",
-    "Number of retries to be done",
-    "Số lần thử lại phải thực hiện"
+    "Reload task counts",
+    "Tải lại số việc cần làm"
   ],
   "warehouse.total.transfer.cost": [
     "总计（调拨成本）",

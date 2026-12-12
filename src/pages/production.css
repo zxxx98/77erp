@@ -131,9 +131,54 @@
   .production-more-actions { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .production-more-qr { padding-left: 0; padding-top: 16px; border-left: 0; border-top: 1px solid var(--border); }
 }
-.production-order-filters { display: block; }
-.production-list-shortcuts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
-.production-list-shortcuts button[aria-pressed="true"] { background: var(--accent-light); color: var(--accent); border-color: var(--accent-border); }
+html:not(.mobile-device) .production-list-page > .bom-section { padding: 12px 0 0; }
+.production-order-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-bottom: 12px; }
+.production-order-filters > :last-child { flex: 1 1 280px; min-width: 0; }
+.production-list-shortcuts { display: flex; flex-wrap: wrap; max-width: 100%; gap: 4px; overflow-x: auto; scrollbar-width: thin; }
+.production-list-shortcuts button {
+  flex: none;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.production-list-shortcuts button:hover { background: var(--surface-hover); }
+.production-list-shortcuts button[aria-pressed="true"] { background: var(--accent-light); color: var(--accent); font-weight: 600; }
+.production-list-shortcuts button:focus-visible, .production-tab-list > button:focus-visible { outline-offset: -2px; }
+.mobile-device :is(.production-tab-list, .production-list-shortcuts) > button { min-height: 44px; }
+.mobile-device .mw-shell .production-list-page > .page-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.mobile-device .production-list-page > .page-heading .heading-actions { width: auto; margin: 0; }
+.mobile-device .production-list-page :is(.heading-actions, .erp-col-actions) .btn { font-size: 14px; }
+.mobile-device .production-orders-table .erp-col-actions .btn > span { flex-wrap: nowrap; }
+.production-order-row :is(.adm-tag, .ant-tag) { white-space: nowrap; }
+.production-summary, .production-progress-list, .production-list-next, .production-task { font-variant-numeric: tabular-nums; }
+.production-task > span, .production-progress-caption > span { overflow-wrap: anywhere; }
+.production-list { container-type: inline-size; }
+@media (min-width: 721px) {
+  @container (max-width: 800px) {
+    .production-orders-table, .production-orders-table tbody { display: block; }
+    .production-orders-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .production-orders-table .production-order-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 10px 16px;
+      padding: 14px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .production-orders-table .production-order-row:last-child { border-bottom: 0; }
+    .production-orders-table .production-order-row td { border: 0; min-width: 0; padding: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+    .production-orders-table td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; color: var(--muted); margin-bottom: 3px; }
+    .production-orders-table .erp-cell-main { grid-row: span 2; }
+    .production-orders-table .erp-col-actions { grid-column: 4; grid-row: 1 / span 2; }
+    .production-orders-table .erp-col-actions .bom-actions { flex-direction: column; align-items: stretch; }
+  }
+}
 .production-list-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .production-list-title .ant-tag { margin: 0; }
 .production-list-output { margin: 10px 0 6px; font-size: 14px; }
@@ -161,8 +206,10 @@
   .production-tab-list { margin-bottom: 12px; }
   .production-task, .production-progress-item-main { align-items: flex-start; flex-wrap: wrap; }
   .production-task > span { flex: 1 1 180px; }
-  .production-list-shortcuts { flex-wrap: nowrap; overflow-x: auto; padding: 2px 0 8px; }
-  .production-list-shortcuts > .btn { flex-shrink: 0; }
+  .production-order-filters { gap: 8px; }
+  .production-order-filters > :last-child { flex-basis: 100%; }
+  .production-list-shortcuts { flex-wrap: nowrap; }
+  .production-list-shortcuts button { padding-inline: 10px; }
 }
 
 .production-supply-row { padding: 14px 0; margin-bottom: 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; }

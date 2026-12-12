@@ -458,13 +458,13 @@ test('consumption-review adjusts non-stage material consumption across batches, 
   order = f.ok(await f.command(`/production-orders/${order.id}/complete`, {
     version: order.version,
     completed_quantity: 1,
-    items: [{ product_id: f.raw, quantity: 2, variance_reason: '' }, { product_id: f.other, quantity: 1, variance_reason: '' }],
+    items: [{ product_id: f.raw, quantity: 1.5, variance_reason: '节料' }, { product_id: f.other, quantity: 1, variance_reason: '' }],
     scraps: [],
     finish_order: false,
   }));
   const previewBefore = productionFinishPreview(order);
   assert.equal(previewBefore.review_has_items, true);
-  assert.equal(previewBefore.review_materials.find(m => m.product_id === f.raw).recorded_quantity, 6);
+  assert.equal(previewBefore.review_materials.find(m => m.product_id === f.raw).recorded_quantity, 5.5);
   assert.equal(previewBefore.review_materials.find(m => m.product_id === f.other).recorded_quantity, 3);
 
   // Workers without production management permission cannot submit consumption review.
@@ -484,7 +484,9 @@ test('consumption-review adjusts non-stage material consumption across batches, 
     items: [{ product_id: f.raw, quantity: 0 }, { product_id: f.other, quantity: 0 }],
   }, { expected: 400 });
 
-  // Review: raw 6 -> 7 (+1 hits pending Batch 2), other 3 -> 1.5 (-1 hits pending Batch 2, -0.5 adjusts confirmed Batch 1).
+  // Review: raw 5.5 -> 7 (+1.5 hits pending Batch 2), other 3 -> 1.5 (-1 hits pending Batch 2, -0.5 adjusts confirmed Batch 1).
+  const beforeReview = order.receipt_documents.find(d => d.status === 'pending');
+  assert.equal(beforeReview.total_cost_cents, 2500);
   order = f.ok(await f.command(`/production-orders/${order.id}/consumption-review`, {
     version: order.version,
     items: [
@@ -496,7 +498,7 @@ test('consumption-review adjusts non-stage material consumption across batches, 
   assert.equal(order.items.find(i => i.product_id === f.raw).available_quantity, 3);
   assert.equal(order.items.find(i => i.product_id === f.other).consumed_quantity, 1.5);
   assert.equal(order.items.find(i => i.product_id === f.other).available_quantity, 8.5);
-  // Confirmed output stock value dropped by 0.5 * $10 = 500 cents (6000 -> 5500); pending Batch 2 became 2000 + 1000 = 3000.
+  // Confirmed stock value dropped by 500 cents. Pending Batch 2 rose from 2500 to 3000.
   assert.equal(f.stock(f.output).inventory_value_cents, 5500);
   assert.equal(order.batches[0].total_cost_cents, 5500);
   assert.equal(order.batches[1].total_cost_cents, 3000);
@@ -506,6 +508,9 @@ test('consumption-review adjusts non-stage material consumption across batches, 
 
   // Confirm Batch 2 receipt, sell all 3 finished units, then verify confirmed-only cost review rejects safely.
   const receipt2 = order.receipt_documents.find(d => d.batch_id === order.batches[1].id);
+  await f.command(`/production-receipts/${receipt2.id}/confirm`, { version: beforeReview.version }, { expected: 409 });
+  assert.equal(f.stock(f.output).stock, 2);
+  assert.equal(f.stock(f.output).inventory_value_cents, 5500);
   f.ok(await f.command(`/production-receipts/${receipt2.id}/confirm`, { version: receipt2.version }));
   const sale = f.ok(await f.command('/orders', {
     type: 'out',
@@ -602,6 +607,7 @@ test('consumption-review on staged orders adjusts both raw materials and semi-fi
   }, { expected: 409 });
 
   // Review both raw material (6 -> 4.5, cost $45 -> $15/kg semi) and semi-finished (1/3 -> 2/3) simultaneously.
+  const oldPending = order.receipt_documents.filter(d => d.status === 'pending');
   order = f.ok(await f.command(`/production-orders/${order.id}/consumption-review`, {
     version: order.version,
     stage_inputs: [
@@ -618,6 +624,13 @@ test('consumption-review on staged orders adjusts both raw materials and semi-fi
   const pendingStageDoc = order.receipt_documents.find(d => d.kind === 'stage' && d.status === 'pending');
   assert.equal(pendingStageDoc.total_cost_cents, 1500);
   assert.equal(order.total_cost_cents, 1000);
+  assert.equal(oldPending.length, 2);
+  for (const doc of oldPending) {
+    const path = doc.kind === 'stage' ? `production-stage-receipts/${doc.stage_receipt_id}` : `production-receipts/${doc.id}`;
+    await f.command(`/${path}/confirm`, { version: doc.version }, { expected: 409 });
+  }
+  assert.equal(f.stock(f.semi).stock, 0);
+  assert.equal(f.stock(f.output).stock, 0);
 
   // Clear pending & remaining semi-finished receipts, finish order returning remaining 5.5 kg raw, verify backup/restore.
   f.ok(await f.command(`/production-stage-receipts/${pendingStageDoc.stage_receipt_id}/confirm`, { version: pendingStageDoc.version }));

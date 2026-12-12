@@ -6,10 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../server/app.js';
 import { grantPosition, readonlyPositionId } from './helpers/positions.js';
+import { listenForFetch } from './helpers/http-server.js';
 
 async function fixture(t, path=':memory:') {
-  const {app,db}=createApp(path), server=app.listen(0,'127.0.0.1');
-  await new Promise(resolve=>server.once('listening',resolve));
+  const {app,db}=createApp(path), server=await listenForFetch(app);
   const close=async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));db.close();};
   t.after(close);
   const request=async(cookie,path,body,method=body===undefined?'GET':'POST',warehouse=1)=>{
@@ -98,11 +98,13 @@ test('production material and finished receipt approvals notify the original sub
 });
 
 test('notifications and acknowledgements survive reopening the database; reset removes stale events',async t=>{
-  const folder=mkdtempSync(join(tmpdir(),'77erp-todos-'));t.after(()=>rmSync(folder,{recursive:true,force:true}));
+  const folder=mkdtempSync(join(tmpdir(),'77erp-todos-'));
   const path=join(folder,'test.sqlite'),f=await fixture(t,path);
+  // Close SQLite in the fixture's after hook before removing its files on Windows.
+  t.after(()=>rmSync(folder,{recursive:true,force:true}));
   const a=await f.submit();await f.ack(f.admin,await f.read());const b=await f.submit();await f.approve(a);
   // A second server opens the same persistent database without replaying acknowledged events.
-  const next=createApp(path),server=next.app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
+  const next=createApp(path),server=await listenForFetch(next.app);
   try {
     const response=await fetch(`http://127.0.0.1:${server.address().port}/api/todo-notifications`,{headers:{Cookie:f.admin}});
     const snapshot=await response.json();assert.equal(response.status,200,JSON.stringify(snapshot));assert.equal(snapshot.pending,1);assert.equal(snapshot.approved,1);

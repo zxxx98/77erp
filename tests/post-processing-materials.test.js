@@ -1,3 +1,4 @@
+import { listenForFetch } from './helpers/http-server.js';
 import { recordAndCancel } from './helpers/pending-registration.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,14 +10,7 @@ import { migratePostProcessingTables } from '../server/post-processing-tables.js
 
 async function fixture(t, { staged = false } = {}) {
   const { app, db } = createApp(':memory:');
-  const server = app.listen(0, '127.0.0.1');
-  await new Promise(resolve => server.once('listening', resolve));
-  const blocked = new Set([1719,1720,1723,2049,3659,4045,5060,5061,6000,6566,6665,6666,6667,6668,6669,6697,10080]);
-  while (server.address().port < 1024 || blocked.has(server.address().port)) {
-    await new Promise(resolve => server.close(resolve));
-    server.listen(0, '127.0.0.1');
-    await new Promise(resolve => server.once('listening', resolve));
-  }
+  const server = await listenForFetch(app);
   t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); db.close(); });
   let cookie;
   const request = async (path, body, options = {}) => {

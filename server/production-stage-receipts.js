@@ -26,7 +26,9 @@ export function migrateStageReceipts(db) {
   const advance = `UPDATE app_metadata SET value=CAST(value AS INTEGER)+1 WHERE key='production_version';
     UPDATE production_stage_receipts SET version=(SELECT CAST(value AS INTEGER) FROM app_metadata WHERE key='production_version') WHERE id=NEW.id;`;
   db.exec(`CREATE TRIGGER IF NOT EXISTS stage_receipt_insert AFTER INSERT ON production_stage_receipts BEGIN ${advance} END;
-    CREATE TRIGGER IF NOT EXISTS stage_receipt_update AFTER UPDATE OF status ON production_stage_receipts BEGIN ${advance} END;`);
+    CREATE TRIGGER IF NOT EXISTS stage_receipt_update AFTER UPDATE OF status ON production_stage_receipts BEGIN ${advance} END;
+    CREATE TRIGGER IF NOT EXISTS stage_receipt_version_cost AFTER UPDATE OF total_cost_cents,components ON production_stage_receipts
+      WHEN OLD.total_cost_cents <> NEW.total_cost_cents OR OLD.components <> NEW.components BEGIN ${advance} END;`);
 }
 // Give transfers and later registrations distinct timestamps for deterministic ledger replay.
 export function stageEventTime(db, orderId) {

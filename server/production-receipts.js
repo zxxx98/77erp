@@ -37,7 +37,9 @@ export function migrateProductionReceipts(db) {
   const advance = `UPDATE app_metadata SET value=CAST(value AS INTEGER)+1 WHERE key='production_version';
     UPDATE production_receipts SET version=(SELECT CAST(value AS INTEGER) FROM app_metadata WHERE key='production_version') WHERE id=NEW.id;`;
   db.exec(`CREATE TRIGGER IF NOT EXISTS production_receipt_version_insert AFTER INSERT ON production_receipts BEGIN ${advance} END;
-    CREATE TRIGGER IF NOT EXISTS production_receipt_version_update AFTER UPDATE OF status ON production_receipts BEGIN ${advance} END;`);
+    CREATE TRIGGER IF NOT EXISTS production_receipt_version_update AFTER UPDATE OF status ON production_receipts BEGIN ${advance} END;
+    CREATE TRIGGER IF NOT EXISTS production_receipt_version_cost AFTER UPDATE OF total_cost_cents ON production_receipts
+      WHEN OLD.total_cost_cents <> NEW.total_cost_cents BEGIN ${advance} END;`);
 }
 export function receiptDocument(db, id, warehouseId) {
   const doc = db.prepare('SELECT * FROM production_receipts WHERE id=? AND warehouse_id=?').get(id, warehouseId);
@@ -49,15 +51,29 @@ export function receiptDocuments(db, productionId, warehouseId) {
   return db.prepare('SELECT id FROM production_receipts WHERE production_id=? ORDER BY id').all(productionId).map(row => receiptDocument(db, row.id, warehouseId));
 }
 export function receiptQuantities(db, order) {
-  const batches = db.prepare('SELECT * FROM production_batches WHERE production_id=?').all(order.id);
-  if (!batches.length) return {received_quantity: order.status !== 'void' ? order.completed_quantity || 0 : 0, pending_receipt_quantity: 0};
-  let received = 0, pending = 0;
-  for (const batch of batches) if (batch.status === 'active') {
-    const doc = batch.receipt_required && db.prepare('SELECT * FROM production_receipts WHERE batch_id=?').get(batch.id);
-    if (!batch.receipt_required || doc?.status === 'confirmed') received = exactAdd(received, doc ? exactQuantity(receiptDocument(db, doc.id, order.warehouse_id)) : exactQuantity(batch, 'completed_quantity'));
-    else if (doc?.status === 'pending') pending = exactAdd(pending, exactQuantity(receiptDocument(db, doc.id, order.warehouse_id)));
+  // The list only needs finished output. Avoid loading receipt lines and scrap for each batch.
+  const batches = db.prepare(`SELECT b.status, b.receipt_required, b.completed_quantity, b.completed_quantity_fraction,
+      r.status AS receipt_status, r.quantity, r.quantity_fraction, a.quantity AS adjustment, a.quantity_fraction AS adjustment_fraction
+    FROM production_batches b
+    LEFT JOIN production_receipts r ON r.batch_id=b.id AND r.warehouse_id=?
+    LEFT JOIN production_quantity_rounding a ON a.production_id=b.production_id AND a.receipt_id=r.id
+      AND a.kind='product' AND a.status='active'
+    WHERE b.production_id=?`).all(order.warehouse_id, order.id);
+  let received = !batches.length && order.status !== 'void' ? exactQuantity(order, 'completed_quantity') : 0;
+  let pending = 0;
+  for (const batch of batches) {
+    if (batch.status !== 'active') continue;
+    const quantity = batch.receipt_required
+      ? exactAdd(exactQuantity(batch), exactQuantity(batch, 'adjustment'))
+      : exactQuantity(batch, 'completed_quantity');
+    if (!batch.receipt_required || batch.receipt_status === 'confirmed') received = exactAdd(received, quantity);
+    else if (batch.receipt_status === 'pending') pending = exactAdd(pending, quantity);
   }
-  return {...quantityFields(received, 'received_quantity'), ...quantityFields(pending, 'pending_receipt_quantity')};
+  // Semi-finished receipts may use different units, so report their count separately.
+  const pending_stage_receipt_count = order.stage_workflow ? db.prepare(
+    "SELECT COUNT(*) AS n FROM production_stage_receipts WHERE production_id=? AND status='pending'"
+  ).get(order.id).n : 0;
+  return { ...quantityFields(received, 'received_quantity'), ...quantityFields(pending, 'pending_receipt_quantity'), pending_stage_receipt_count };
 }
 export function createProductionReceipt(db, req, order, batchId) {
   const batch = db.prepare('SELECT * FROM production_batches WHERE id=?').get(batchId), at = batch.created_at;

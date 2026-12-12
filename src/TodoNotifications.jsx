@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bell } from 'lucide-react';
+import { Bell, ChevronDown, ChevronUp } from 'lucide-react';
+import { mobileDevice } from './device.js';
 import { api } from './api.js';
 import { Button } from './components/common.jsx';
 import { t } from './i18n/index.js';
@@ -45,6 +46,7 @@ export function useTodoNotifications(data, userId) {
 export function TodoNotifications({ snapshot, onRefresh, onOpen }) {
   useLocale();
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const [expanded, setExpanded] = useState(!mobileDevice);
   const lock = useRef(false);
   if (!snapshot?.total) return null;
   const acknowledge = async () => {
@@ -57,15 +59,20 @@ export function TodoNotifications({ snapshot, onRefresh, onOpen }) {
     } catch (e) { setError(localizeError(e.message)); }
     finally { lock.current = false; setBusy(false); }
   };
-  return <aside className="todo-notice" aria-label={t('todos.notifications')}>
-    <div role="status" aria-live="polite"><h2><Bell size={19} />{t('todos.notifications')}</h2>
+  const ToggleIcon = expanded ? ChevronUp : ChevronDown;
+  return <aside className="todo-notice" aria-label={t('todos.notifications')} data-expanded={expanded}>
+    <h2><button type="button" className="todo-notice-toggle" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+      <Bell size={17} aria-hidden="true" />{t('todos.notifications')}<span>{snapshot.total}</span><ToggleIcon size={17} aria-hidden="true" />
+    </button></h2>
+    <div aria-live="polite" aria-atomic="true" hidden={!mobileDevice && !expanded}>
       {!!snapshot.pending && <p>{t('todos.newPending', { count: snapshot.pending })}</p>}
       {!!snapshot.approved && <p>{t('todos.newApproved', { count: snapshot.approved })}</p>}
-      <ul>{snapshot.items.map(item => <li key={item.id}><span>{t(item.event === 'approved' ? 'todos.passed' : item.task_pending ? 'todos.request' : 'todos.requestProcessed')}</span> {item.number} · {item.warehouse_name}</li>)}</ul>
-      {snapshot.total > snapshot.items.length && <small>{t('todos.merged', { count: snapshot.total })}</small>}
-      <p className="todo-notice-hint">{t('todos.ackHint')}</p>
+      <div hidden={!expanded}>
+        <ul>{snapshot.items.map(item => <li key={item.id}><span>{t(item.event === 'approved' ? 'todos.passed' : item.task_pending ? 'todos.request' : 'todos.requestProcessed')}</span> {item.number} · {item.warehouse_name}</li>)}</ul>
+        {snapshot.total > snapshot.items.length && <small>{t('todos.merged', { count: snapshot.total })}</small>}
+      </div>
     </div>
     {error && <p className="form-error" role="alert">{error}</p>}
-    <div className="todo-notice-actions"><Button disabled={busy} onClick={onOpen}>{t('todos.view')}</Button><Button kind="primary" disabled={busy} onClick={acknowledge}>{t('todos.acknowledge')}</Button></div>
+    {(mobileDevice || expanded) && <div className="todo-notice-actions"><Button disabled={busy} onClick={onOpen}>{t('todos.view')}</Button><Button kind="primary" disabled={busy} onClick={acknowledge}>{t('todos.acknowledge')}</Button></div>}
   </aside>;
 }

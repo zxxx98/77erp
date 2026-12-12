@@ -189,6 +189,8 @@ export default {
   "production.viewPendingReceipts": ["查看待入库", "View pending receipts", "Xem chờ nhập kho"],
   "production.materialRequestPending": ["有领退料申请等待仓库处理。", "Material requests await warehouse approval.", "Có yêu cầu nhận hoặc trả nguyên liệu chờ kho xử lý."],
   "production.receiptPendingHint": ["待仓库入库 {{quantity}} {{unit}}", "Awaiting receipt: {{quantity}} {{unit}}", "Chờ nhập kho: {{quantity}} {{unit}}"],
+  "production.stageReceiptsPending": ["半成品待入库 {{count}} 单", "Pending semi-finished receipts: {{count}}", "Phiếu nhập bán thành phẩm chờ duyệt: {{count}}"],
+  "production.unrequestedPlan": ["计划尚未申领", "Planned but not yet requested", "Chưa yêu cầu theo kế hoạch"],
   "production.finishWhenReady": ["全部生产任务结束后，可结束此单；已登记批次仍可办理入库。", "End this order when all production is done. Registered batches can still be received.", "Kết thúc lệnh khi hoàn tất sản xuất. Các lô đã ghi nhận vẫn có thể nhập kho."],
   "production.finishRequirements": ["至少登记一批成品，并处理完待审批的领退料申请后，才能结束生产。", "Register at least one finished batch and resolve pending material requests before ending production.", "Ghi nhận ít nhất một lô thành phẩm và xử lý yêu cầu nguyên liệu còn chờ trước khi kết thúc."],
   "production.orderInformation": ["单据资料与操作记录", "Order information and audit", "Thông tin lệnh và nhật ký"],

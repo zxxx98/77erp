@@ -14,20 +14,20 @@ export function canNavigate(user, key) {
 }
 
 export const navItems = [
-  { id: 'todos', get name() { return translate('todos.title'); }, icon: ClipboardList, group: 'main', get mobile() { return translate('todos.title'); } },
-  { id: 'overview', permission: 'basic_view', get name() { return translate("system.dashboard"); }, icon: LayoutDashboard, mode: 'warehouse', group: 'main', get mobile() { return translate("system.dashboard"); } },
-  { id: 'products', permission: 'basic_view', get name() { return translate("system.materials"); }, icon: Box, mode: 'warehouse', group: 'main', get mobile() { return translate("system.material"); } },
+  { id: 'todos', get name() { return translate('todos.title'); }, icon: ClipboardList, group: 'main', get mobile() { return translate('system.nav.tasks'); } },
+  { id: 'overview', permission: 'basic_view', get name() { return translate("system.dashboard"); }, icon: LayoutDashboard, mode: 'warehouse', group: 'main', get mobile() { return translate("system.nav.overview"); } },
+  { id: 'products', permission: 'basic_view', get name() { return translate("system.materials"); }, icon: Box, mode: 'warehouse', group: 'main', get mobile() { return translate("system.nav.materials"); } },
   { id: 'purchases', permission: 'stock_in_view', get name() { return translate("system.stock.in"); }, icon: ArrowDownToLine, mode: 'warehouse', group: 'main' },
   { id: 'sales', permission: 'stock_out_view', get name() { return translate("system.stock.out"); }, icon: ArrowUpFromLine, mode: 'warehouse', group: 'main' },
   { id: 'supplier-returns', permission: 'supplier_return_view', get name() { return translate('warehouse.returns.title'); }, icon: Undo2, mode: 'warehouse', group: 'main' },
   { id: 'inventory', permission: 'basic_view', get name() { return translate("system.inventory"); }, icon: Warehouse, mode: 'warehouse', group: 'main', get mobile() { return translate("system.stock"); } },
   { id: 'scanner', permission: 'basic_view', get name() { return translate("system.scanner"); }, icon: ScanLine, mode: 'warehouse', group: 'tools' },
-  { id: 'history', permission: 'basic_view', get name() { return translate("system.activity.history"); }, icon: History, mode: 'warehouse', group: 'tools', get mobile() { return translate("system.document"); } },
+  { id: 'history', permission: 'basic_view', get name() { return translate("system.activity.history"); }, icon: History, mode: 'warehouse', group: 'tools', get mobile() { return translate("system.nav.documents"); } },
   { id: 'quality', get name() { return translate("system.quality.management"); }, icon: PackageCheck, mode: 'production', group: 'main', get mobile() { return translate("system.quality"); }, permission: 'quality' },
-  { id: 'process-routes', get name() { return translate('route.title'); }, icon: ListTree, mode: 'production', group: 'main', get mobile() { return translate('route.title'); }, permission: 'bom' },
+  { id: 'process-routes', get name() { return translate('route.title'); }, icon: ListTree, mode: 'production', group: 'main', get mobile() { return translate('system.nav.routes'); }, permission: 'bom' },
   { id: 'bom', name: 'BOM', icon: ListTree, mode: 'production', group: 'main', mobile: 'BOM', permission: 'bom' },
   { id: 'payroll', get name() { return translate('payroll.title'); }, icon: Banknote, mode: 'production', group: 'main', permission: 'finance' },
-  { id: 'production', get name() { return translate("system.production.orders"); }, icon: ClipboardList, mode: 'production', group: 'main', get mobile() { return translate("system.production.orders"); }, permission: 'production_view' },
+  { id: 'production', get name() { return translate("system.production.orders"); }, icon: ClipboardList, mode: 'production', group: 'main', get mobile() { return translate("system.nav.production"); }, permission: 'production_view' },
   { id: 'announcements', permission: 'basic_view', get name() { return translate("system.announcements"); }, icon: Megaphone, group: 'tools' },
   { id: 'more', get name() { return translate("system.workspace"); }, icon: Settings, get mobile() { return translate("system.more"); } },
 ];

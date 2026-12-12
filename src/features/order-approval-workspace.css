@@ -11,3 +11,9 @@
   .order-category-tabs { gap: 6px; margin-bottom: 14px; }
   .order-category-tabs > [role="tab"] { min-height: 44px; padding: 8px 10px; font-size: 13px; }
 }
+@media (max-width: 480px) {
+  .mobile-device .order-category-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+  .mobile-device .order-category-tabs > [role="tab"] { min-width: 0; padding: 5px 6px; line-height: 17px; overflow-wrap: anywhere; }
+  .mobile-device .order-category-tabs > [role="tab"]:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .mobile-device .order-category-count { flex: none; }
+}

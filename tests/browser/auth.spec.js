@@ -1,5 +1,22 @@
 import { test, expect } from "@playwright/test";
 
+test("reconnecting after an account switch closes the previous desktop workspace", async ({ page }) => {
+  const data = { username: "admin", password: "Test-admin-123" };
+  expect([201, 409]).toContain((await page.request.post("/api/auth/setup", { data })).status());
+  expect((await page.request.post("/api/auth/login", { data })).ok()).toBe(true);
+  const username = `other-desktop-${Date.now()}`;
+  const second = { username, password: "Other-test-123" };
+  expect((await page.request.post("/api/users", { data: { ...second, employee_no: username, role: "admin" } })).ok()).toBe(true);
+  await page.goto("/#inventory");
+  await expect(page.getByRole("heading", { name: "库存管理", exact: true })).toBeVisible();
+  await page.route("**/api/todo-notifications", route => route.abort());
+  expect((await page.request.post("/api/auth/login", { data: second })).ok()).toBe(true);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.getByRole("heading", { name: "账号登录" })).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("登录已失效");
+  await expect(page.getByRole("navigation")).toHaveCount(0);
+});
+
 test("first-run setup, password confirmation, logout, login and session expiry", async ({ page }) => {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));

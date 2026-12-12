@@ -1,3 +1,4 @@
+import { listenForFetch } from './helpers/http-server.js';
 import { readonlyPositionId, grantPosition, legacyPosition } from './helpers/positions.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,8 +9,7 @@ import { permissionKeys } from '../shared/permissions.js';
 const password = 'Strong-password-123';
 async function fixture(t) {
   const { app, db } = createApp(':memory:');
-  const server = app.listen(0, '127.0.0.1');
-  await new Promise(resolve => server.once('listening', resolve));
+  const server = await listenForFetch(app);
   t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); db.close(); });
   const request = async (cookie, path, body, method = body === undefined ? 'GET' : 'POST', warehouse = 1) => {
     const result = await fetch(`http://127.0.0.1:${server.address().port}/api${path}`, {

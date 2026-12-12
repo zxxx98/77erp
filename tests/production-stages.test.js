@@ -485,10 +485,17 @@ test('semi-finished receipt cancellation restores source and FIFO consumers afte
   const source=(await f.batches(o,'1')).batches[0];
   o=f.ok(await f.command(`/production-orders/${o.id}/stage-receipts`,{version:o.version,path:'1',quantity:1}));
   const doc=o.receipt_documents.find(d=>d.kind==='stage');
+  const pending = async () => f.ok(await f.request('/production-orders?status=pending_receipt')).orders.find(row => row.id === o.id);
+  assert.equal(o.pending_stage_receipt_count, 1);
+  assert.equal((await pending()).pending_stage_receipt_count, 1);
+  assert.equal((await pending()).pending_receipt_quantity, 0);
   assert.equal((await f.voidBatch(o,source.id)).status,409);
   o=f.ok(await f.complete(o,'',1,[['1',1]]));
   o=f.ok(await f.command(`/production-orders/${o.id}/stage-receipts/${doc.stage_receipt_id}/void`,{version:o.version,reason:'继续生产'}));
   assert.equal(o.stages[1].available_quantity,1);
+  assert.equal(o.pending_stage_receipt_count, 0);
+  assert.equal((await pending()).pending_stage_receipt_count, 0);
+  assert.equal((await pending()).pending_receipt_quantity, 1);
   o=f.ok(await f.complete(o,'',1,[['1',1]],{finish_order:true}));
   const backup=f.ok(await f.request('/backup'));f.ok(await f.request('/backup/preview',{backup}));
 });
