@@ -540,6 +540,9 @@ function reviewStageOrder(db, req, order, { actor, stockBefore, updateBatchTotal
 
   for (const entry of parsed) {
     const { stage, node, batches, quantity, cannotBeZero, variance_reason } = entry;
+    // Earlier batches may predate the first semi-finished output. Replay still
+    // checks which sources existed when the latest active batch was recorded.
+    const receiver = node.usage_mode === 'explode' ? batches.at(-1) : batches[0];
     const rowRefs = batches.map(batch => {
       const list = inputsByBatch.get(batch.id);
       let row = list.find(item => item.path === node.path);
@@ -553,7 +556,7 @@ function reviewStageOrder(db, req, order, { actor, stockBefore, updateBatchTotal
         batch,
         row,
         get qty() { return row.qty; },
-        preferReceive: true,
+        preferReceive: batch === receiver,
         preferReduce: false,
         mustStayPositive: cannotBeZero,
       };

@@ -343,6 +343,41 @@ test('order supply choices split stock and production, conserve costs and surviv
   assert.equal(f.ok(await f.request(`/boms/${f.root.id}`)).items[0].usage_mode,'explode');
 });
 
+test('consumption review increases semi-finished usage on the latest active batch without borrowing future output', async t => {
+  const f = await fixture(t);
+  f.db.prepare('UPDATE products SET stock=5,inventory_value_cents=1000 WHERE id=?').run(f.b);
+  const body = {
+    bom_id: f.root.id, bom_version: f.root.version, planned_quantity: 10, note: '',
+    supply_choices: [{ path: '1', mode: 'partial', child_bom_id: f.child.id, stock_quantity: 5 }],
+  };
+  const plan = f.ok(await f.command('/production-orders/prepare', body));
+  let order = f.ok(await f.command('/production-orders', { ...body, structure_token: plan.structure_token }));
+  order = f.ok(await f.command(`/production-orders/${order.id}/start`, { version: order.version }));
+  const doc = order.material_documents[0];
+  f.ok(await f.command(`/production-material-documents/${doc.id}/confirm`, { version: doc.version }));
+  order = await f.get(order.id);
+
+  // The first batch used stock only. The final 0.65 was produced after both consuming batches.
+  order = f.ok(await f.complete(order, '', 2.5, [['1', 5], ['2', 0]]));
+  order = f.ok(await f.complete(order, '2', 14.6, [['2.1', 43.8]]));
+  order = f.ok(await f.complete(order, '', 7.5, [['1', 0], ['2', 13.65]]));
+  order = f.ok(await f.complete(order, '2', 0.65, [['2.1', 1.2]]));
+  const review = quantity => f.command(`/production-orders/${order.id}/consumption-review`, {
+    version: order.version,
+    stage_inputs: [{ stage_path: '', input_path: '2', quantity, variance_reason: '补记自制耗用' }],
+  });
+  order = f.ok(await review(14.55));
+  assert.equal(order.stages.find(stage => stage.path === '2').available_quantity, 0.7);
+  const [first, last] = (await f.batches(order, '')).batches;
+  assert.deepEqual(first.items.map(item => item.quantity), [5, 0]);
+  assert.deepEqual(last.items.map(item => item.quantity), [0, 14.55]);
+  assert.equal(last.items[1].variance_reason, '补记自制耗用');
+  assert.deepEqual(last.items[1].allocations.map(a => [a.source_batch_number, a.quantity]), [[1, 14.55]]);
+  assert.equal((await review(15)).status, 400);
+  assert.equal((await f.get(order.id)).version, order.version);
+  f.ok(await f.request('/backup/preview', { backup: f.ok(await f.request('/backup')) }));
+});
+
 test('supply choices allow stock-only and explicit alternate recipes without modifying the BOM', async t => {
   const f = await fixture(t);
   const body = { bom_id:f.root.id,bom_version:f.root.version,planned_quantity:10,note:'',supply_choices:[{path:'1',mode:'stock'}] };
