@@ -4837,6 +4837,11 @@ export const validationMessages = {
     "Insufficient semi-finished balance for {p0} from source stage [{p1}] (short by {p2}). Adjust reviewed consumption or cancel pending stage receipts first.",
     "Số dư bán thành phẩm {p0} từ công đoạn [{p1}] không đủ (thiếu {p2}). Hãy điều chỉnh lượng kiểm tra hoặc hủy phiếu nhập bán thành phẩm chờ."
   ],
+  "PRODUCTION_REVIEW_VOID_SOURCE": [
+    "复核后的耗用与已作废的半成品批次冲突，请核对来源批次。",
+    "The reviewed consumption conflicts with a voided semi-finished batch. Check the source batches.",
+    "Lượng tiêu hao sau khi kiểm tra xung đột với lô bán thành phẩm đã hủy. Vui lòng kiểm tra các lô nguồn."
+  ],
   "PRODUCTION_REVIEW_STAGE_RECEIPT_CONFLICT": [
     "调整后半成品可用余额不足以覆盖已提交的半成品入库单，请先取消或作废半成品入库单后再复核。",
     "Remaining semi-finished balance after adjustment cannot cover submitted stage receipts; void or cancel stage receipts first.",

@@ -88,13 +88,13 @@ for (const mode of ['desktop', 'Pixel 7', 'pwa']) {
         items: [{ product_id: raw.id, quantity: 6 }, { product_id: extraRaw.id, quantity: 4 }],
       });
 
-      // Produce 2 semi-finished (consumes 4 raw -> 2 raw left), then produce 1/3 finished (consumes 1/3 semi & 1/3 extraRaw).
+      // Exhaust the initial batch so the increase to 1/2 must use later output.
       order = await get(`/production-orders/${order.id}`);
       order = await post(`/production-orders/${order.id}/stages/complete`, {
         version: order.version,
         path: '1',
-        completed_quantity: 2,
-        items: [{ path: '1.1', quantity: 4 }],
+        completed_quantity: '1/3',
+        items: [{ path: '1.1', quantity: '2/3' }],
         finish_order: false,
       });
       order = await post(`/production-orders/${order.id}/stages/complete`, {
@@ -103,6 +103,13 @@ for (const mode of ['desktop', 'Pixel 7', 'pwa']) {
         completed_quantity: '1/3',
         items: [{ path: '1', quantity: '1/3' }, { path: '2', quantity: '1/3' }],
         scraps: [],
+        finish_order: false,
+      });
+      order = await post(`/production-orders/${order.id}/stages/complete`, {
+        version: order.version,
+        path: '1',
+        completed_quantity: '5/3',
+        items: [{ path: '1.1', quantity: '10/3' }],
         finish_order: false,
       });
 
@@ -119,6 +126,9 @@ for (const mode of ['desktop', 'Pixel 7', 'pwa']) {
       await dialog.getByLabel('管道成品 · 管道半成品 复核耗料数量', { exact: true }).fill('1/2');
       await dialog.getByRole('button', { name: '保存复核并下一步', exact: true }).click();
       await expect(dialog.getByRole('status').first()).toContainText('复核单已保存');
+      const { batches } = await get(`/production-orders/${order.id}/stages/batches?path=`);
+      expect(batches[0].items[0].allocations.map(a => [a.source_batch_number, a.quantity_fraction]))
+        .toEqual([[1, '1/3'], [2, '1/6']]);
 
       // Step 2: Pending partial material document blocks advancing until closed.
       await expect(dialog.getByText('待处理的领退料单', { exact: true })).toBeVisible();

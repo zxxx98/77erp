@@ -7445,6 +7445,11 @@ export default {
     "Lists current recorded material and semi-finished consumption from active batches. Save any adjustments before continuing so documents, balances, and rounding use the reviewed quantities.",
     "Tổng hợp lượng tiêu hao nguyên liệu và bán thành phẩm đã ghi nhận. Lưu điều chỉnh trước khi tiếp tục để chứng từ, số dư và làm tròn tính theo dữ liệu đã kiểm tra."
   ],
+  "production.finishPipeline.reviewStageHint": [
+    "调增半成品耗用可使用本单后补登记且已结算的可用量。保存后，系统将重新计算后续单据、可退结余与成本。",
+    "You can increase consumption using available semi-finished output recorded later and settled on this order. Saving recalculates related documents, returnable balances and costs.",
+    "Khi tăng lượng tiêu hao, có thể dùng bán thành phẩm còn dư đã ghi nhận bổ sung và quyết toán trong cùng lệnh sản xuất. Khi lưu, hệ thống sẽ tính lại các chứng từ liên quan, lượng có thể trả và chi phí."
+  ],
   "production.finishPipeline.reviewEmpty": [
     "当前暂无已登记的生产批次耗用记录，可直接进入下一步处理单据。",
     "No active batch consumption recorded yet. Proceed directly to documents and WIP.",

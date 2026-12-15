@@ -33,7 +33,9 @@ export function migrateStageReceipts(db) {
 // Give transfers and later registrations distinct timestamps for deterministic ledger replay.
 export function stageEventTime(db, orderId) {
   const times = db.prepare(`SELECT created_at,voided_at FROM production_stage_batches WHERE production_id=?
-    UNION ALL SELECT created_at,voided_at FROM production_stage_receipts WHERE production_id=?`).all(orderId,orderId);
+    UNION ALL SELECT created_at,voided_at FROM production_stage_receipts WHERE production_id=?
+    UNION ALL SELECT MAX(i.reviewed_at),NULL FROM production_stage_inputs i
+      JOIN production_stage_batches b ON b.id=i.batch_id WHERE b.production_id=?`).all(orderId,orderId,orderId);
   return new Date(Math.max(Date.now(), ...times.flatMap(row => [row.created_at,row.voided_at].filter(Boolean).map(time => Date.parse(time)+1)))).toISOString();
 }
 export function stageReceiptDocument(db, id, warehouseId) {

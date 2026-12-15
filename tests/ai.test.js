@@ -260,7 +260,7 @@ for (const lossMethod of ['internal', 'external']) test(`${lossMethod} productio
   assert.match(prompt, /variance_rate是以标准耗料为分母的百分数/);
   assert.match(prompt, /不按计划产量或当前BOM重算/);
   assert.match(prompt, /stage_pools共用半成品/);
-  assert.match(prompt, /调增自制半成品耗用.*最后一个有效批次.*只能使用该批登记时已有的半成品/);
+  assert.match(prompt, /调增自制半成品耗用.*最后一个有效批次.*同一半成品池中后补登记且已结算.*普通报工仍按登记时可用量结算/);
   assert.match(prompt, /剩余半成品入库/);
   assert.match(prompt, /receipt_documents中kind=stage/);
   assert.match(prompt, /后续生产实际领用时归集数量和成本/);

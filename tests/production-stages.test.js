@@ -343,7 +343,7 @@ test('order supply choices split stock and production, conserve costs and surviv
   assert.equal(f.ok(await f.request(`/boms/${f.root.id}`)).items[0].usage_mode,'explode');
 });
 
-test('consumption review increases semi-finished usage on the latest active batch without borrowing future output', async t => {
+test('consumption review includes later settled output while keeping batch times, FIFO provenance and rollback', async t => {
   const f = await fixture(t);
   f.db.prepare('UPDATE products SET stock=5,inventory_value_cents=1000 WHERE id=?').run(f.b);
   const body = {
@@ -362,6 +362,9 @@ test('consumption review increases semi-finished usage on the latest active batc
   order = f.ok(await f.complete(order, '2', 14.6, [['2.1', 43.8]]));
   order = f.ok(await f.complete(order, '', 7.5, [['1', 0], ['2', 13.65]]));
   order = f.ok(await f.complete(order, '2', 0.65, [['2.1', 1.2]]));
+  const legacy = f.ok(await f.request('/backup'));
+  for (const input of legacy.data.production_stage_inputs) delete input.reviewed_at;
+  f.ok(await f.request('/backup/preview', { backup: legacy }));
   const review = quantity => f.command(`/production-orders/${order.id}/consumption-review`, {
     version: order.version,
     stage_inputs: [{ stage_path: '', input_path: '2', quantity, variance_reason: '补记自制耗用' }],
@@ -373,8 +376,69 @@ test('consumption review increases semi-finished usage on the latest active batc
   assert.deepEqual(last.items.map(item => item.quantity), [0, 14.55]);
   assert.equal(last.items[1].variance_reason, '补记自制耗用');
   assert.deepEqual(last.items[1].allocations.map(a => [a.source_batch_number, a.quantity]), [[1, 14.55]]);
-  assert.equal((await review(15)).status, 400);
+  order = f.ok(await review(15));
+  const adjusted = (await f.batches(order, '')).batches[1];
+  assert.equal(adjusted.created_at, last.created_at);
+  assert.equal(order.stages.find(stage => stage.path === '2').available_quantity, 0.25);
+  assert.deepEqual(adjusted.items[1].allocations.map(a => [a.source_batch_number, a.quantity]), [[1, 14.6], [2, 0.4]]);
+  const late = (await f.batches(order, '2')).batches[1];
+  assert.ok(late.created_at > adjusted.created_at && adjusted.items[1].reviewed_at > late.created_at);
+  assert.equal((await f.voidBatch(order, late.id)).status, 409);
+  assert.equal((await review(15.26)).status, 400);
   assert.equal((await f.get(order.id)).version, order.version);
+  const backup = f.ok(await f.request('/backup'));
+  const preview = f.ok(await f.request('/backup/preview', { backup }));
+  const broken = structuredClone(backup);
+  const draw = broken.data.production_stage_inputs.find(i => i.id === adjusted.items[1].id);
+  draw.reviewed_at = late.created_at;
+  assert.equal((await f.request('/backup/preview', { backup: broken })).status, 400);
+  delete draw.reviewed_at;
+  assert.equal((await f.request('/backup/preview', { backup: broken })).status, 400);
+  f.ok(await f.command('/backup/restore', { backup, ...preview, confirmation: 'RESTORE_BUSINESS_DATA' }));
+  order = await f.get(order.id);
+  order = f.ok(await f.voidBatch(order, last.id));
+  assert.equal(order.stages.find(stage => stage.path === '2').available_quantity, 15.25);
+  order = f.ok(await f.voidBatch(order, late.id));
+  assert.equal(order.stages.find(stage => stage.path === '2').available_quantity, 14.6);
+  f.ok(await f.request('/backup/preview', { backup: f.ok(await f.request('/backup')) }));
+});
+
+test('late semi-finished draws respect receipt reservations and propagate exact components through multiple outputs', async t => {
+  const f = await fixture(t);
+  const top = (await f.request('/products', {
+    name: 'D', barcode: 'STAGE-D', category: '生产', unit: 'kg', cost: 1, price: 2, threshold: 0,
+  })).data;
+  const bom = f.ok(await f.command('/boms', {
+    name: 'BOM-D', product_id: top.id, base_quantity: 1, base_unit: 'kg', loss_method: 'internal', note: '', enabled: 1,
+    items: [{ product_id: f.a, quantity: 1, unit: 'kg', note: '', usage_mode: 'explode', child_bom_id: f.root.id }],
+  }));
+  const body = { bom_id: bom.id, bom_version: bom.version, planned_quantity: 3, note: '' };
+  const plan = f.ok(await f.command('/production-orders/prepare', body));
+  let order = f.ok(await f.command('/production-orders', { ...body, structure_token: plan.structure_token }));
+  order = f.ok(await f.command(`/production-orders/${order.id}/start`, { version: order.version }));
+  const doc = order.material_documents[0];
+  f.ok(await f.command(`/production-material-documents/${doc.id}/confirm`, { version: doc.version }));
+  order = await f.get(order.id);
+  order = f.ok(await f.complete(order, '1.1', 1, [['1.1.1', 1]]));
+  order = f.ok(await f.complete(order, '1', 3, [['1.1', 1]]));
+  order = f.ok(await f.complete(order, '', 1, [['1', 1]]));
+  order = f.ok(await f.complete(order, '', 2, [['1', 2]]));
+  order = f.ok(await f.complete(order, '1.1', 3, [['1.1.1', 1]]));
+  order = f.ok(await f.command(`/production-orders/${order.id}/stage-receipts`, {
+    version: order.version, path: '1.1', quantity: 1,
+  }));
+  const review = quantity => f.command(`/production-orders/${order.id}/consumption-review`, {
+    version: order.version, stage_inputs: [{ stage_path: '1', input_path: '1.1', quantity }],
+  });
+  assert.equal((await review(4)).status, 409);
+  order = f.ok(await review(3));
+  assert.equal(order.stages.find(s => s.path === '1.1').available_quantity, 0);
+  assert.deepEqual(order.batches.map(b => b.items[0].actual_quantity_fraction), ['5/9', '10/9']);
+  assert.equal(order.items[0].actual_quantity_fraction, '5/3');
+  assert.equal(order.total_cost_cents + order.stage_receipt_cost_cents, order.direct_material_cost_cents);
+  f.ok(await f.request('/backup/preview', { backup: f.ok(await f.request('/backup')) }));
+  order = f.ok(await review(2));
+  assert.equal(order.items[0].actual_quantity_fraction, '4/3');
   f.ok(await f.request('/backup/preview', { backup: f.ok(await f.request('/backup')) }));
 });
 

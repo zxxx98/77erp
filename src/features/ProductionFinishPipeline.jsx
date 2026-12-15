@@ -592,7 +592,7 @@ export function ProductionFinishPipeline({
                 <h3>{t('production.finishPipeline.reviewTitle')}</h3>
                 {preview.review_has_items && <Badge tone="blue">{reviewEntries.length}</Badge>}
               </div>
-              <p className="bom-hint">{t('production.finishPipeline.reviewHint')}</p>
+              <p className="bom-hint">{order.stage_workflow ? t('production.finishPipeline.reviewStageHint') : t('production.finishPipeline.reviewHint')}</p>
 
               {order.pending_registration_count > 0 && (
                 <p className="bom-hint">

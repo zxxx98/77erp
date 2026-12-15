@@ -55,6 +55,8 @@ export function migrateProductionStages(db) {
     CREATE INDEX IF NOT EXISTS production_stage_source ON production_stage_allocations(source_batch_id);`);
     if (!db.prepare('PRAGMA table_info(production_stages)').all().some(c => c.name === 'customer_part_number'))
       db.exec("ALTER TABLE production_stages ADD COLUMN customer_part_number TEXT NOT NULL DEFAULT ''");
+    if (!db.prepare('PRAGMA table_info(production_stage_inputs)').all().some(c => c.name === 'reviewed_at'))
+      db.exec('ALTER TABLE production_stage_inputs ADD COLUMN reviewed_at TEXT');
     migrateStageReceipts(db);
     db.exec('RELEASE SAVEPOINT production_stage_migration');
   } catch (error) {
@@ -329,13 +331,17 @@ export function validateProductionStageBackup(data) {
     const b=batches.get(i.batch_id), order=b&&orders.get(b.production_id);
     const choices=b?productionStageItems({...order,nodes:data.production_bom_nodes.filter(n=>n.production_id===order.id),items:data.production_items.filter(item=>item.production_id===order.id)},b.path):[];
     const node=choices.find(n=>n.path===i.path),k=`input:${i.batch_id}:${i.path}`;
+    if (i.reviewed_at != null && (!b || i.usage_mode !== 'explode' || !date(i.reviewed_at) ||
+        Date.parse(i.reviewed_at) <= Date.parse(b.created_at) ||
+        (b.voided_at && Date.parse(i.reviewed_at) >= Date.parse(b.voided_at)))) fail('备份层级直属投入无效。');
     if(!b||!node||unique.has(k)||i.product_id!==node.product_id||i.usage_mode!==node.usage_mode||!validExactQuantity(exactQuantity(i),!stageInputCanBeZero(node,choices))||!money(i.cost_cents)||i.quantity===0&&i.cost_cents!==0||!text(i.variance_reason,500))fail('备份层级直属投入无效。');
     unique.add(k);const parts=[...allocations.values()].filter(a=>a.input_id===i.id);
     if(i.usage_mode==='stock'?parts.length!==0:(i.quantity>0&&!parts.length)||exactCompare(sum(parts,'quantity'),exactQuantity(i))!==0||parts.reduce((n,a)=>n+a.cost_cents,0)!==i.cost_cents)fail('备份半成品分配与投入不一致。');
   }
   for(const a of allocations.values()){
     const i=inputs.get(a.input_id),consumer=i&&batches.get(i.batch_id),source=batches.get(a.source_batch_id),k=`allocation:${a.input_id}:${a.source_batch_id}`;
-    if(!i||i.usage_mode!=='explode'||!source||!consumer||unique.has(k)||source.production_id!==consumer.production_id||!(poolOrders.get(consumer.production_id).get(i.path)||[i.path]).includes(source.path)||source.id>=consumer.id||source.created_at>consumer.created_at||
+    if(!i||i.usage_mode!=='explode'||!source||!consumer||unique.has(k)||source.production_id!==consumer.production_id||!(poolOrders.get(consumer.production_id).get(i.path)||[i.path]).includes(source.path)||
+      (i.reviewed_at ? Date.parse(source.created_at)>=Date.parse(i.reviewed_at) : source.id>=consumer.id||source.created_at>consumer.created_at)||
       !validExactQuantity(exactQuantity(a),true)||exactCompare(exactQuantity(a),exactQuantity(source,'completed_quantity'))>0||!money(a.cost_cents)||a.cost_cents>source.total_cost_cents||consumer.status==='active'&&source.status!=='active')fail('备份半成品来源跨单、层级或状态依赖无效。');
     unique.add(k);const parts=tables.production_stage_allocation_components.filter(c=>c.allocation_id===a.id);
     if(!parts.length||parts.reduce((n,c)=>n+c.cost_cents,0)!==a.cost_cents)fail('备份半成品分配组成成本不一致。');
@@ -376,6 +382,17 @@ function validateStageAllocationHistory(tables,batches,inputs,allocations,poolOr
   batches=new Map(batches);inputs=new Map(inputs);allocations=new Map(allocations);
   tables={...tables,production_stage_allocation_components:[...tables.production_stage_allocation_components]};
   let nextBatch=Math.max(0,...batches.keys()),nextInput=Math.max(0,...inputs.keys());
+  // A reviewed draw has its own FIFO position. Its output and all other
+  // inputs keep their registration times, and voiding the parent undoes it.
+  const reviewed = [...inputs.values()].filter(i => i.reviewed_at)
+    .sort((a,b) => a.batch_id - b.batch_id || a.id - b.id);
+  for (const input of reviewed) {
+    const parent = batches.get(input.batch_id), id = ++nextBatch;
+    batches.set(id, { id, production_id: parent.production_id, path: `@review:${input.id}`,
+      completed_quantity: 0, total_cost_cents: 0, status: parent.status,
+      created_at: input.reviewed_at, voided_at: parent.voided_at });
+    inputs.set(input.id, { ...input, batch_id: id });
+  }
   for(const receipt of tables.production_stage_receipts||[]) {
     const source=batches.get(receipt.source_batch_id),batchId=++nextBatch,inputId=++nextInput;
     batches.set(batchId,{id:batchId,production_id:receipt.production_id,path:`@receipt:${receipt.id}`,completed_quantity:receipt.quantity,completed_quantity_fraction:receipt.quantity_fraction,total_cost_cents:receipt.total_cost_cents,
