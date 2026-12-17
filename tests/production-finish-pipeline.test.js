@@ -139,6 +139,28 @@ async function setupFixture(t, { staged = false, routed = false, postProcessing 
   return { db, request, command, ok, output, semi, raw, other, createOrder, get, stock, createWorker };
 }
 
+test('finish review keeps direct inputs and lists a supplement only on the stage that consumed it', () => {
+  const supplement = { product_id: 4, usage_mode: 'stock', is_supplemental_input: true };
+  const order = {
+    stage_workflow: 1,
+    stages: [
+      { path: '2', completed_quantity: 1, items: [
+        { path: '2.1', product_id: 3, usage_mode: 'stock', actual_quantity: 2 },
+        { ...supplement, path: '@stock:2:4', actual_quantity: 0 },
+      ] },
+      { path: '', completed_quantity: 1, items: [
+        { path: '1', product_id: 2, usage_mode: 'stock', actual_quantity: 0 },
+        { path: '2', product_id: 2, usage_mode: 'explode', actual_quantity: 1 },
+        { ...supplement, path: '@stock:root:4', actual_quantity_fraction: '1/3' },
+      ] },
+    ],
+  };
+  const [semi, root] = productionFinishPreview(order).review_stages;
+  assert.deepEqual(semi.items.map(row => row.path), ['2.1']);
+  assert.deepEqual(root.items.map(row => row.path), ['1', '2', '@stock:root:4']);
+  assert.equal(root.items[2].recorded_quantity_fraction, '1/3');
+});
+
 test('productionFinishPreview accurately flags Step 1 blockers, Step 2 balances, and rounding deductions', async t => {
   const f = await setupFixture(t, { staged: true, routed: true, postProcessing: true });
   let order = await f.createOrder(4);

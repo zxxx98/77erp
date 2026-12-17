@@ -4,7 +4,7 @@ import { bomRequiredQuantity } from './bom.js';
 import { parseProductionQuantity as parseExactQuantity, exactCompare, exactQuantity, validExactQuantity, exactBomQuantity, exactAdd, exactMultiply, exactSubtract, exactDivide, exactCeil, exactMax, exactSum, exactNumber, quantityFields } from './exact-quantity.js';
 import { productionFlowView } from './production-flow.js';
 import { pooledProductionStages, productionPoolPathMap } from './production-pools.js';
-import { stageInputCanBeZero } from './production-stages.js';
+import { stageInputCanBeZero, stageVarianceItems } from './production-stages.js';
 
 // A material in an exploded BOM inherits fractional quantities from its ancestors.
 export function productionUsesFraction(order, item) {
@@ -273,7 +273,7 @@ export function productionFinishPreview(order) {
     .filter(stage => exactCompare(exactQuantity(stage, 'completed_quantity'), 0) > 0)
     .map(stage => ({
       ...stage,
-      items: (stage.items || []).map(node => {
+      items: stageVarianceItems(stage.items || []).map(node => {
         const recorded = exactQuantity(node, 'actual_quantity');
         const poolPaths = node.usage_mode === 'explode' ? (poolMap.get(node.path) || [node.path]) : null;
         const poolAvailable = poolPaths
