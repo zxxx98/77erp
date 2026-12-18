@@ -7,6 +7,7 @@ import { createApp } from '../server/app.js';
 import { allocate } from '../server/commerce.js';
 import { migrateProcessRoutes } from '../server/process-routes.js';
 import { migratePostProcessingTables } from '../server/post-processing-tables.js';
+import { productionFinishPreview } from '../shared/production.js';
 
 async function fixture(t, { staged = false } = {}) {
   const { app, db } = createApp(':memory:');
@@ -280,6 +281,8 @@ for (const staged of [false, true]) test('post reports share the issued pool, re
   order = await f.complete(order, 100);
   assert.equal(order.operation_routes.at(-1).post_processing_limit, 5);
   const rejected = await f.report(order, f.reportBody(order, 5));
+  const pendingReview = productionFinishPreview(f.ok(rejected)).review_post_processing_operations;
+  assert.deepEqual(pendingReview[0].items.map(row => [row.planned_quantity, row.actual_quantity]), [[12, 0], [6, 0]]);
   order = await recordAndCancel(f, rejected);
   assert.deepEqual((await f.get(order.id)).items.map(row => row.available_quantity), staged ? [12, 4] : [22, 4]);
   assert.equal((await f.get(order.id)).operation_routes.at(-1).report_count, 0);
@@ -302,6 +305,12 @@ for (const staged of [false, true]) test('post reports share the issued pool, re
   const payload = f.reportBody(order, 5);
   order = f.ok(await f.report(order, payload));
   const first = order.operation_routes.at(-1).reports[0];
+  const review = productionFinishPreview(order);
+  assert.deepEqual(review.review_post_processing_operations[0].items.map(row => [row.product_id, row.planned_quantity, row.actual_quantity]),
+    [[f.raw.id, 12, 10], [f.label.id, 6, 5]]);
+  const inputs = staged ? review.review_stages.flatMap(stage => stage.items) : review.review_materials;
+  assert.equal(inputs.some(row => row.product_id === f.label.id), false);
+  assert.equal(inputs.find(row => row.product_id === f.raw.id).recorded_quantity, 110);
   assert.deepEqual(first.post_processing_materials.map(row => [row.product_id, row.quantity, row.cost_cents]), [
     [f.raw.id, 10, allocate(initialCosts[0], 10, 12)], [f.label.id, 5, allocate(initialCosts[1], 5, 6)],
   ]);
@@ -377,6 +386,9 @@ test('separate post operations consume the same exact pool and void reopens fini
   assert.equal(order.items[0].available_cost_cents, first.available_cost_cents);
   assert.equal(order.receipt_documents[0].total_cost_cents, receipt.total_cost_cents);
   assert.deepEqual(order.operation_routes.map(row => row.operations[0].available_quantity), [0, 1]);
+  assert.deepEqual(productionFinishPreview(order).review_post_processing_operations.map(op =>
+    [op.name, op.items[0].planned_quantity, op.items[0].actual_quantity]),
+    [['pack', 0.3333, 0.3333], ['label', 0.3333, 0]]);
 });
 
 test('partially voiding post-processing restores proportional materials and preserves costs in backup', async t => {
@@ -391,6 +403,7 @@ test('partially voiding post-processing restores proportional materials and pres
   const active = rows.find(row => row.status === 'active'), removed = rows.find(row => row.status === 'void');
   assert.equal(active.quantity, 3); assert.equal(removed.quantity, 2);
   assert.equal(active.post_processing_materials[0].quantity, 0.9999);
+  assert.equal(productionFinishPreview(order).review_post_processing_operations[0].items[0].actual_quantity, 0.9999);
   assert.equal(removed.post_processing_materials[0].quantity, 0.6666);
   assert.equal(active.post_processing_material_cost_cents + removed.post_processing_material_cost_cents, report.post_processing_material_cost_cents);
   assert.equal(order.items[0].available_cost_cents, before.available_cost_cents + removed.post_processing_material_cost_cents);

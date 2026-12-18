@@ -259,11 +259,23 @@ export function productionFinishPreview(order) {
           };
         })
     : [];
-  const reviewPostProcessingMaterials = !order.stage_workflow && activeBatches.length > 0
-    ? (order.items || []).filter(
-        item => item.is_post_processing_only && exactCompare(exactQuantity(item, 'post_processing_consumed_quantity'), 0) > 0,
-      )
-    : [];
+  // Use settled runs from the order. Flow progress includes pending work and reports are paginated.
+  const reviewPostOperations = (order.operation_routes || [])
+    .filter(route => route.product_coefficient != null && route.post_processing_materials?.length)
+    .map(route => {
+      const operation = route.operations[0];
+      const runs = exactQuantity(operation, 'completed_quantity');
+      return {
+        path: route.path,
+        route_name: route.route_name,
+        name: operation.name,
+        runs,
+        items: route.post_processing_materials.map(item => ({
+          ...item,
+          ...quantityFields(exactMultiply(item.quantity, runs), 'actual_quantity'),
+        })),
+      };
+    });
   const poolMap = order.stage_workflow ? productionPoolPathMap(order) : new Map();
   const stageByPath = new Map((order.stages || []).map(stage => [stage.path, stage]));
   const orderedStages = order.stage_workflow
@@ -318,7 +330,7 @@ export function productionFinishPreview(order) {
     materials,
     review_has_items: reviewHasItems,
     review_materials: reviewMaterials,
-    review_post_processing_materials: reviewPostProcessingMaterials,
+    review_post_processing_operations: reviewPostOperations,
     review_stages: reviewStages,
     returnable_materials: returnableMaterials,
     rounding_shortages: roundingShortages,

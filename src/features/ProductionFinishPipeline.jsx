@@ -24,6 +24,57 @@ import {
 const formatQty = value => formatExactQuantity(value, getFormatLocale());
 const formatTime = value => new Date(value).toLocaleString(getFormatLocale(), { hour12: false });
 
+function PostProcessingReview({ operations }) {
+  if (!operations.length) return null;
+  return (
+    <section className="production-finish-block" aria-label={t('production.finishPipeline.reviewPostProcessingList')}>
+      <h3>{t('production.finishPipeline.reviewPostProcessingList')}</h3>
+      <div className="production-finish-card-list">
+        {operations.map(operation => (
+          <div className="production-finish-card" key={operation.path}>
+            <div className="production-finish-card-head">
+              <div>
+                <strong>{operation.name}</strong>
+                {operation.route_name !== operation.name && <small>{operation.route_name}</small>}
+              </div>
+              <small>{t('production.finishPipeline.reviewPostRuns', { runs: formatQty(operation.runs) })}</small>
+            </div>
+            <div className="erp-table-wrap erp-table-mobile-stack">
+              <table className="erp-table production-finish-review-table" aria-label={operation.name}>
+                <thead>
+                  <tr>
+                    <th scope="col">{t('production.material2')}</th>
+                    <th scope="col" className="erp-col-num">{t('production.plannedUsage')}</th>
+                    <th scope="col" className="erp-col-num">{t('production.actualUsageCol')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {operation.items.map(item => (
+                    <tr key={item.product_id}>
+                      <td className="erp-cell-main">
+                        <div className="erp-cell-stack">
+                          <strong>{item.name}</strong>
+                          <small>{item.barcode}{item.specification ? ` · ${item.specification}` : ''}</small>
+                        </div>
+                      </td>
+                      <td className="erp-col-num" data-label={t('production.plannedUsage')}>
+                        {formatQty(exactQuantity(item, 'planned_quantity'))} {item.unit}
+                      </td>
+                      <td className="erp-col-num" data-label={t('production.actualUsageCol')}>
+                        {formatQty(exactQuantity(item, 'actual_quantity'))} {item.unit}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function ProductionFinishPipeline({
   order,
   data,
@@ -39,7 +90,7 @@ export function ProductionFinishPipeline({
   const preview = useMemo(() => productionFinishPreview(order), [order]);
 
   const [step, setStep] = useState(() => (
-    preview?.review_has_items ? 1
+    preview?.review_has_items || preview?.review_post_processing_operations.length ? 1
       : preview?.step1_has_items ? 2
         : preview?.step2_has_items ? 3 : 4
   ));
@@ -83,7 +134,6 @@ export function ProductionFinishPipeline({
           poolKey: node.pool_key,
           poolBaseAvailable: exactQuantity(node, 'pool_available_quantity'),
           cannotBeZero: node.cannot_be_zero,
-          postQuantity: 0,
           labelName: `${stageLabel} · ${node.name}`,
         }));
       })
@@ -100,7 +150,6 @@ export function ProductionFinishPipeline({
         poolKey: `raw:${item.product_id}`,
         poolBaseAvailable: exactQuantity(item, 'review_available_quantity'),
         cannotBeZero: false,
-        postQuantity: exactQuantity(item, 'post_processing_consumed_quantity'),
         labelName: item.name,
       }));
 
@@ -487,9 +536,6 @@ export function ProductionFinishPipeline({
                       </Badge>
                     </div>
                     <small>{entry.barcode}{entry.specification ? ` · ${entry.specification}` : ''}</small>
-                    {exactCompare(entry.postQuantity, 0) > 0 && (
-                      <small>{t('production.finishPipeline.reviewPostAdded', { quantity: formatQty(entry.postQuantity), unit: entry.unit })}</small>
-                    )}
                   </div>
                 </td>
                 <td className="erp-col-num" data-label={t('production.finishPipeline.reviewRecordedLabel')}>
@@ -644,21 +690,8 @@ export function ProductionFinishPipeline({
                   })}
                 </div>
               )}
-
-              {preview.review_post_processing_materials.length > 0 && (
-                <div className="production-finish-block">
-                  <h3>{t('production.finishPipeline.reviewPostProcessingList')}</h3>
-                  <ul className="production-finish-plain-list">
-                    {preview.review_post_processing_materials.map(item => (
-                      <li key={item.product_id}>
-                        <span>{item.name}</span>
-                        <strong>{formatQty(exactQuantity(item, 'post_processing_consumed_quantity'))} {item.unit}</strong>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
             </div>
+            <PostProcessingReview operations={preview.review_post_processing_operations} />
           </div>
         )}
 

@@ -7510,10 +7510,10 @@ export default {
     "Available headroom",
     "Dư địa còn lại"
   ],
-  "production.finishPipeline.reviewPostAdded": [
-    "含后处理固定耗用 +{{quantity}} {{unit}}",
-    "Includes fixed post-processing +{{quantity}} {{unit}}",
-    "Bao gồm sau xử lý cố định +{{quantity}} {{unit}}"
+  "production.finishPipeline.reviewPostRuns": [
+    "按已结算的 {{runs}} 次自动核算",
+    "Calculated from settled runs ({{runs}})",
+    "Tự động tính theo {{runs}} lần đã quyết toán"
   ],
   "production.finishPipeline.reviewInputLabel": [
     "{{name}} 复核耗料数量",
@@ -7546,9 +7546,9 @@ export default {
     "Bán thành phẩm bắt buộc không thể về 0"
   ],
   "production.finishPipeline.reviewPostProcessingList": [
-    "后处理固定耗料（按工序次数自动核算，不在此调整）",
-    "Fixed post-processing materials (auto-calculated from runs)",
-    "Vật tư cố định sau xử lý (tự động tính theo lượt)"
+    "后处理工序用料",
+    "Post-processing materials by operation",
+    "Vật tư theo công đoạn hậu xử lý"
   ],
   "production.finishPipeline.nextBalances": [
     "下一步：处理结余",

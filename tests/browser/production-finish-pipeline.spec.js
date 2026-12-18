@@ -53,7 +53,12 @@ for (const mode of ['desktop', 'Pixel 7', 'pwa']) {
       const semi = await product('管道半成品');
       const raw = await product('管道原料');
       const extraRaw = await product('管道辅料');
-      db.prepare('UPDATE products SET stock=100, inventory_value_cents=100000 WHERE id IN (?,?)').run(raw.id, extraRaw.id);
+      const tape = await product('封箱胶带');
+      db.prepare('UPDATE products SET stock=100, inventory_value_cents=100000 WHERE id IN (?,?,?)').run(raw.id, extraRaw.id, tape.id);
+      const packing = await post('/process-routes', {
+        name: '包装路线', route_kind: 'post_processing', enabled: 1, note: '',
+        graph: { nodes: [{ id: 'pack', name: '装箱', x: 24, y: 24, note: '', materials: [{ product_id: tape.id, quantity: 0.25 }] }], edges: [] },
+      });
 
       const childBom = await post('/boms', {
         name: '半成品配方',
@@ -78,14 +83,17 @@ for (const mode of ['desktop', 'Pixel 7', 'pwa']) {
       });
 
       const plan = await post('/production-orders/prepare', { bom_id: rootBom.id, bom_version: rootBom.version, planned_quantity: 4 });
-      let order = await post('/production-orders', { bom_id: rootBom.id, bom_version: rootBom.version, planned_quantity: 4, note: '', structure_token: plan.structure_token });
+      let order = await post('/production-orders', {
+        bom_id: rootBom.id, bom_version: rootBom.version, planned_quantity: 4, note: '', structure_token: plan.structure_token,
+        post_processing_operations: [{ route_id: packing.id, route_version: packing.version, node_id: 'pack', product_coefficient: 1 }],
+      });
       order = await post(`/production-orders/${order.id}/start`, { version: order.version });
 
       // Partially issue: raw = 6 (pending 2), extraRaw = 4 (complete). Leaves initial material doc in 'partial' pending status.
       const initDoc = order.material_documents[0];
       await post(`/production-material-documents/${initDoc.id}/confirm`, {
         version: initDoc.version,
-        items: [{ product_id: raw.id, quantity: 6 }, { product_id: extraRaw.id, quantity: 4 }],
+        items: [{ product_id: raw.id, quantity: 6 }, { product_id: extraRaw.id, quantity: 4 }, { product_id: tape.id, quantity: 1 }],
       });
 
       // Exhaust the initial batch so the increase to 1/2 must use later output.
@@ -112,6 +120,10 @@ for (const mode of ['desktop', 'Pixel 7', 'pwa']) {
         items: [{ path: '1.1', quantity: '10/3' }],
         finish_order: false,
       });
+      order = await post(`/production-orders/${order.id}/output-completion`, { version: order.version, completed: true });
+      order = await post(`/production-orders/${order.id}/operations/report`, {
+        version: order.version, path: '@post:1', operation_node_id: 'pack', quantity: 1,
+      });
 
       await page.goto(`${base}/#production?order=${order.id}`);
       if (mode === 'pwa') await page.evaluate(() => navigator.serviceWorker.ready);
@@ -122,6 +134,13 @@ for (const mode of ['desktop', 'Pixel 7', 'pwa']) {
 
       // Step 1: Usage review sheet lists raw and semi-finished consumption; advance to Step 2.
       await expect(dialog.getByText('用料复核单', { exact: true })).toBeVisible();
+      const postReview = dialog.getByRole('region', { name: '后处理工序用料' });
+      const packingTable = postReview.getByRole('table', { name: '装箱' });
+      await expect(dialog.getByText('封箱胶带', { exact: true })).toHaveCount(1);
+      await expect(packingTable.getByText('封箱胶带', { exact: true })).toBeVisible();
+      await expect(packingTable.getByText('1 kg', { exact: true })).toBeVisible();
+      await expect(packingTable.getByText('0.25 kg', { exact: true })).toBeVisible();
+      await expect(postReview.locator('input')).toHaveCount(0);
       await dialog.getByLabel('管道半成品 · 管道原料 复核耗料数量', { exact: true }).fill('3.5');
       await dialog.getByLabel('管道成品 · 管道半成品 复核耗料数量', { exact: true }).fill('1/2');
       await dialog.getByRole('button', { name: '保存复核并下一步', exact: true }).click();
@@ -151,6 +170,7 @@ for (const mode of ['desktop', 'Pixel 7', 'pwa']) {
       // extraRaw: balance 11/3, rounding 1/15000 (0.0001), returnable = 3.6666.
       await expect(dialog.getByLabel('管道辅料 完结退料数量', { exact: true })).toHaveValue('3.6666');
       await expect(dialog.getByLabel('管道原料 完结退料数量', { exact: true })).toHaveValue('2.5');
+      await expect(dialog.getByLabel('封箱胶带 完结退料数量', { exact: true })).toHaveValue('0.75');
       await dialog.getByLabel('管道原料 完结退料数量', { exact: true }).fill('1.5');
       await dialog.getByLabel('退料申请备注', { exact: true }).fill('管道退回余料');
       await dialog.getByRole('button', { name: '下一步：完结预览', exact: true }).click();
