@@ -1,6 +1,6 @@
 import { allocate } from './commerce.js';
 import { validQuantity } from '../shared/quantity.js';
-import { exactAdd, exactCompare, exactMultiply, exactQuantity, quantityFields, validExactQuantity } from '../shared/exact-quantity.js';
+import { exactAdd, exactCompare, exactMax, exactMultiply, exactQuantity, exactSubtract, quantityFields, validExactQuantity } from '../shared/exact-quantity.js';
 import { validateBomQuantity } from '../shared/bom.js';
 import { postProcessingLimit, postProcessingMaterialRate } from '../shared/post-processing.js';
 
@@ -122,16 +122,99 @@ export function sumPostMaterialCosts(rows) {
   return total;
 }
 
-// Balance and rounding validation need the active records, including reports outside the UI page.
-export function postMaterialUsage(reports) {
+// A review replaces material usage through the last reviewed report, never its payroll or progress.
+// Reports settled later are additive, even when their registration date predates the review.
+export function postMaterialUsage(reports, routes = []) {
   const totals = new Map();
-  for (const report of reports) if (report.status === 'active') for (const row of parseReportMaterials(report.post_materials)) {
+  const through = new Map();
+  const add = row => {
     const current = totals.get(row.product_id) ?? { quantity: 0, cost_cents: 0 };
     const quantity = exactAdd(current.quantity, row.quantity);
     const cost_cents = sumPostMaterialCosts([current, row]);
     totals.set(row.product_id, { quantity, cost_cents });
+  };
+  for (const route of routes) if (route.material_review) {
+    const review = JSON.parse(route.material_review);
+    through.set(route.id, review.through_id);
+    review.materials.forEach(add);
+  }
+  for (const report of reports) {
+    if (report.status !== 'active' || report.id <= through.get(report.route_snapshot_id)) continue;
+    parseReportMaterials(report.post_materials).forEach(add);
   }
   return totals;
+}
+
+function reviewedMaterial(product_id, quantity, prior, pool) {
+  const delta = exactSubtract(quantity, prior.quantity);
+  const increasing = exactCompare(delta, 0) > 0;
+  const basis = increasing ? pool : prior;
+  const cost_cents = increasing
+    ? sumPostMaterialCosts([prior, { cost_cents: allocate(pool.cost_cents, delta, pool.quantity) }])
+    : exactCompare(quantity, 0) === 0 ? 0 : allocate(prior.cost_cents, quantity, prior.quantity);
+  return { product_id, quantity, cost_cents, basis_quantity: basis.quantity, basis_cost_cents: basis.cost_cents,
+    prior_quantity: prior.quantity, prior_cost_cents: prior.cost_cents };
+}
+
+export function savePostRunReview(db, route, runs, pools, by, at) {
+  const snapshot = db.prepare('SELECT id,material_review FROM production_routes WHERE id=?').get(route.id);
+  const reports = db.prepare("SELECT id,route_snapshot_id,status,post_materials FROM production_operation_reports WHERE route_snapshot_id=? AND status='active' ORDER BY id").all(route.id);
+  const usage = postMaterialUsage(reports, [snapshot]);
+  const materials = route.post_processing_materials.map(material => {
+    const prior = usage.get(material.product_id);
+    const quantity = exactMultiply(material.quantity, runs);
+    if (!validExactQuantity(quantity)) fail(quantityError);
+    const pool = pools.get(material.product_id);
+    const delta = exactSubtract(quantity, prior.quantity);
+    if (exactCompare(delta, pool.quantity) > 0)
+      fail(`${material.name}已领未耗余额不足（当前 ${pool.quantity} ${material.unit}）。请先补料或核对复核耗料。`);
+    const row = reviewedMaterial(material.product_id, quantity, prior, pool);
+    pool.quantity = exactSubtract(pool.quantity, delta);
+    pool.cost_cents += prior.cost_cents - row.cost_cents;
+    return row;
+  });
+  const review = { runs, reported_runs: route.operations[0].completed_quantity, through_id: reports.at(-1).id, by, at, materials };
+  db.prepare('UPDATE production_routes SET material_review=? WHERE id=?').run(JSON.stringify(review), route.id);
+}
+
+export function voidReviewedPostRuns(db, route, report, quantity) {
+  const raw = db.prepare('SELECT material_review FROM production_routes WHERE id=?').get(route.id).material_review;
+  if (!raw) return;
+  const review = JSON.parse(raw);
+  if (report.id > review.through_id) return;
+  review.reported_runs -= quantity;
+  review.runs = exactMax(0, exactSubtract(review.runs, quantity));
+  if (review.reported_runs) {
+    review.materials = route.post_processing_materials.map((material, index) =>
+      reviewedMaterial(material.product_id, exactMultiply(material.quantity, review.runs), review.materials[index]));
+  }
+  db.prepare('UPDATE production_routes SET material_review=? WHERE id=?').run(review.reported_runs ? JSON.stringify(review) : null, route.id);
+}
+
+export function validatePostRunReview(route) {
+  if (route.material_review === null) return;
+  let review;
+  try { review = JSON.parse(route.material_review); } catch { fail(backupError); }
+  const config = route.graph.nodes[0].materials;
+  const validAmount = value => (typeof value === 'number' || typeof value === 'string' && /^\d+(?:\.\d+)?\/\d+$/.test(value)) && validExactQuantity(value);
+  if (route.product_coefficient == null || !config?.length || !review || !isId(review.through_id) ||
+      !isId(review.reported_runs) || !validAmount(review.runs) || !Array.isArray(review.materials) || review.materials.length !== config.length ||
+      typeof review.by !== 'string' || !review.by.trim() || !Number.isFinite(Date.parse(review.at))) fail(backupError);
+  const covered = route.reports.filter(r => r.id <= review.through_id);
+  if (!covered.some(r => r.id === review.through_id) ||
+      covered.reduce((sum, r) => sum + (r.status === 'active' ? r.quantity : 0), 0) !== review.reported_runs) fail(backupError);
+  review.materials.forEach((row, index) => {
+    const material = config[index];
+    if (!row || row.product_id !== material.product_id || row.quantity !== exactMultiply(material.quantity, review.runs) ||
+        ![row.quantity, row.basis_quantity, row.prior_quantity].every(validAmount) ||
+        ![row.cost_cents, row.prior_cost_cents, row.basis_cost_cents].every(validCost) ||
+        exactCompare(exactSubtract(row.quantity, row.prior_quantity), row.basis_quantity) > 0) fail(backupError);
+    const expected = reviewedMaterial(row.product_id, row.quantity,
+      { quantity: row.prior_quantity, cost_cents: row.prior_cost_cents },
+      { quantity: row.basis_quantity, cost_cents: row.basis_cost_cents });
+    if (row.cost_cents !== expected.cost_cents || row.basis_quantity !== expected.basis_quantity ||
+        row.basis_cost_cents !== expected.basis_cost_cents) fail(backupError);
+  });
 }
 
 export function validatePostMaterialGraph(graph, post, products, warehouseId, items, { allowUnconfigured = false } = {}) {

@@ -317,6 +317,20 @@ html:not(.mobile-device) .production-list-page > .bom-section { padding: 12px 0 
 }
 .production-finish-card-head > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .production-finish-card-head small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.production-finish-card-head > .production-finish-post-editor {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-variant-numeric: tabular-nums;
+}
+.production-finish-post-editor label {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(96px, 128px);
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
 .production-finish-inline-form { display: flex; flex-direction: column; gap: 10px; }
 .production-finish-stage-actions { display: flex; flex-direction: column; gap: 10px; }
 .production-finish-sub-hint { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }

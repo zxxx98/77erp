@@ -140,7 +140,25 @@ for (const mode of ['desktop', 'Pixel 7', 'pwa']) {
       await expect(packingTable.getByText('封箱胶带', { exact: true })).toBeVisible();
       await expect(packingTable.getByText('1 kg', { exact: true })).toBeVisible();
       await expect(packingTable.getByText('0.25 kg', { exact: true })).toBeVisible();
-      await expect(postReview.locator('input')).toHaveCount(0);
+      const materialRuns = postReview.getByLabel('装箱 用料次数', { exact: true });
+      await expect(materialRuns).toHaveValue('1');
+      await materialRuns.fill('5');
+      await expect(postReview.getByRole('alert')).toContainText('封箱胶带');
+      await expect(dialog.getByRole('button', { name: '保存复核', exact: true })).toBeDisabled();
+      await dialog.getByRole('button', { name: '还原当前值', exact: true }).click();
+      await expect(materialRuns).toHaveValue('1');
+      await materialRuns.fill('0.9');
+      const saving = page.waitForRequest(request => request.url().endsWith('/consumption-review'));
+      await dialog.getByRole('button', { name: '保存复核', exact: true }).click();
+      const body = (await saving).postDataJSON();
+      expect(body.post_processing_runs).toEqual([{ path: '@post:1', runs: 0.9 }]);
+      expect(body.stage_inputs).toBeUndefined();
+      await expect(dialog.getByRole('button', { name: '下一步：单据与在制', exact: true })).toBeEnabled();
+      await expect(materialRuns).toHaveValue('0.9');
+      await materialRuns.fill('3/2');
+      await expect(packingTable.getByText('0.375 kg', { exact: true })).toBeVisible();
+      await expect(postReview).toContainText('已结算 1 次');
+      expect(await postReview.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       await dialog.getByLabel('管道半成品 · 管道原料 复核耗料数量', { exact: true }).fill('3.5');
       await dialog.getByLabel('管道成品 · 管道半成品 复核耗料数量', { exact: true }).fill('1/2');
       await dialog.getByRole('button', { name: '保存复核并下一步', exact: true }).click();
@@ -170,7 +188,7 @@ for (const mode of ['desktop', 'Pixel 7', 'pwa']) {
       // extraRaw: balance 11/3, rounding 1/15000 (0.0001), returnable = 3.6666.
       await expect(dialog.getByLabel('管道辅料 完结退料数量', { exact: true })).toHaveValue('3.6666');
       await expect(dialog.getByLabel('管道原料 完结退料数量', { exact: true })).toHaveValue('2.5');
-      await expect(dialog.getByLabel('封箱胶带 完结退料数量', { exact: true })).toHaveValue('0.75');
+      await expect(dialog.getByLabel('封箱胶带 完结退料数量', { exact: true })).toHaveValue('0.625');
       await dialog.getByLabel('管道原料 完结退料数量', { exact: true }).fill('1.5');
       await dialog.getByLabel('退料申请备注', { exact: true }).fill('管道退回余料');
       await dialog.getByRole('button', { name: '下一步：完结预览', exact: true }).click();
@@ -192,6 +210,8 @@ for (const mode of ['desktop', 'Pixel 7', 'pwa']) {
 
       const completed = await get(`/production-orders/${order.id}`);
       expect(completed.status).toBe('completed');
+      expect(completed.operation_routes[0].operations[0].completed_quantity).toBe(1);
+      expect(completed.operation_routes[0].material_runs).toBe(1.5);
       expect(completed.settled_completed_quantity).toBe(0.3334);
       const returnDoc = completed.material_documents.at(-1);
       expect(returnDoc.kind).toBe('return');

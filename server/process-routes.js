@@ -14,7 +14,7 @@ import { validateProcessGraph, processProgress, productionRouteProgress, process
 import { validateOperationPrice } from '../shared/payroll.js';
 import { postProcessingLimit, postProcessingUnit, productionOutputCompleted } from '../shared/post-processing.js';
 import { productionTypes } from '../shared/product-production-type.js';
-import { normalizePostMaterials, planPostMaterials, postMaterialPlanByProduct, totalPlannedMaterials, savePostMaterialItems, consumePostMaterials, readPostMaterialReport, postMaterialUsage, sumPostMaterialCosts, validatePostMaterialGraph, validatePostMaterialReport, stripLegacyPostMaterials } from './post-processing-materials.js';
+import { normalizePostMaterials, planPostMaterials, postMaterialPlanByProduct, totalPlannedMaterials, savePostMaterialItems, consumePostMaterials, readPostMaterialReport, postMaterialUsage, sumPostMaterialCosts, validatePostMaterialGraph, validatePostMaterialReport, stripLegacyPostMaterials, validatePostRunReview, voidReviewedPostRuns } from './post-processing-materials.js';
 
 export const processRouteTables = ['process_routes', 'post_processing_tables'];
 export const productionOperationTables = ['production_routes', 'production_operation_reports', 'production_operation_registrations'];
@@ -55,6 +55,8 @@ export function migrateProcessRoutes(db) {
     db.exec("ALTER TABLE process_routes ADD COLUMN route_kind TEXT NOT NULL DEFAULT 'production' CHECK(route_kind IN ('production','post_processing'))");
   if (!db.prepare('PRAGMA table_info(production_routes)').all().some(c => c.name === 'product_coefficient'))
     db.exec('ALTER TABLE production_routes ADD COLUMN product_coefficient REAL CHECK(product_coefficient>0)');
+  if (!db.prepare('PRAGMA table_info(production_routes)').all().some(c => c.name === 'material_review'))
+    db.exec('ALTER TABLE production_routes ADD COLUMN material_review TEXT');
   for (const [table, column] of [['production_routes', 'additional_quantity'], ['production_routes', 'additional_materials'], ['production_operation_reports', 'material_items']])
     if (db.prepare(`PRAGMA table_info(${table})`).all().some(c => c.name === column))
       db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
@@ -318,8 +320,15 @@ export function readProductionRoutes(db, order) {
       post_processing_limit: postProcessingLimit(order.status === 'void' ? 0 : exactQuantity(order, 'completed_quantity'), row.product_coefficient, order.output_completed, graph),
       unit: postProcessingUnit,
     };
-    const route = { ...row, ...post, graph };
-    return { ...route, operations: productionRouteProgress(route, all), reports: all.slice(-100).reverse().map(report => readPostMaterialReport(report, graph, isPost)), report_count: all.length };
+    const { material_review, ...fields } = row;
+    const route = { ...fields, ...post, graph };
+    const operations = productionRouteProgress(route, all);
+    if (material_review) {
+      const review = JSON.parse(material_review);
+      const runs = exactAdd(review.runs, operations[0].completed_quantity - review.reported_runs);
+      Object.assign(route, quantityFields(runs, 'material_runs'), { material_reviewed_at: review.at, material_reviewed_by: review.by });
+    }
+    return { ...route, operations, reports: all.slice(-100).reverse().map(report => readPostMaterialReport(report, graph, isPost)), report_count: all.length };
   });
   for (const group of productionPools(order)) {
     if (group.length < 2) continue;
@@ -331,7 +340,10 @@ export function readProductionRoutes(db, order) {
 }
 
 export function readPostMaterialUsage(db, orderId) {
-  return postMaterialUsage(db.prepare("SELECT status,post_materials FROM production_operation_reports WHERE production_id=? AND status='active' AND post_materials!='[]'").all(orderId));
+  return postMaterialUsage(
+    db.prepare("SELECT id,route_snapshot_id,status,post_materials FROM production_operation_reports WHERE production_id=? AND status='active' AND post_materials!='[]'").all(orderId),
+    db.prepare('SELECT id,material_review FROM production_routes WHERE production_id=? AND material_review IS NOT NULL').all(orderId),
+  );
 }
 
 export function syncProductionOperationPrices(db, req, order) {
@@ -530,6 +542,7 @@ export function installProductionOperations(app, db, { route, current, version }
     for (const node of remaining) for (const parent of node.predecessors)
       if (exactCompare(exactQuantity(node, 'completed_quantity'), exactQuantity(remaining.find(n => n.id === parent), 'completed_quantity')) > 0) fail('后序已有报工，请先作废依赖的后序记录。', 409);
     reopenProductionQuantities(db, req, order);
+    if (snapshot.product_coefficient != null) voidReviewedPostRuns(db, snapshot, report, quantity);
     const at = new Date().toISOString();
     const sequence = nextOperationSequence(db, order.id);
     if (exactCompare(left, 0) === 0) {
@@ -667,6 +680,7 @@ export function validateProcessRouteBackup(data) {
     } else if (row.output_kind !== null || row.output_batch_id !== null) fail('中间工序不能关联产出批次。');
     snapshot.reports.push(row);
   }
+  for (const snapshot of snapshots.values()) validatePostRunReview(snapshot);
   // Persisted event sequences make same-millisecond registrations and corrections
   // unambiguous. Replay every route so balanced current totals cannot hide an
   // output that was reported before its predecessors existed.

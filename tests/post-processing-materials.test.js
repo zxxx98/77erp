@@ -391,6 +391,90 @@ test('separate post operations consume the same exact pool and void reopens fini
     [['pack', 0.3333, 0.3333], ['label', 0.3333, 0]]);
 });
 
+for (const staged of [false, true]) test(`material run review keeps original post reports, pay and progress (${staged ? 'staged' : 'ordinary'})`, async t => {
+  const f = await fixture(t, { staged });
+  const route = f.ok(await f.route([{ product_id: f.raw.id, quantity: 2 }, { product_id: f.label.id, quantity: 1 }]));
+  let order = await f.mutate(await f.create(route, 100), '/start', {});
+  await f.issue(order.material_documents[0], [{ product_id: f.raw.id, quantity: 110 }, { product_id: f.label.id, quantity: 5 }]);
+  order = await f.get(order.id);
+  if (staged) order = await f.complete(order, 100, '1');
+  order = await f.complete(order, 100);
+  order = f.ok(await f.report(order, f.reportBody(order, 4)));
+  const path = '@post:1';
+  const review = (runs, extra = {}) => f.command(`/production-orders/${order.id}/consumption-review`, {
+    version: order.version, post_processing_runs: [{ path, runs }], ...extra,
+  });
+  const payroll = async () => f.ok(await f.request(`/payroll/production-order?production_id=${order.id}`)).currencies;
+  const operation = () => productionFinishPreview(order).review_post_processing_operations[0];
+  const original = order.operation_routes[0].reports[0];
+  const batchCost = order.total_cost_cents;
+  assert.deepEqual(await payroll(), [{ currency: 'CNY', amount_cents: 800 }]);
+  for (const invalid of [-1, '1/0', 0.12345, null]) assert.equal((await review(invalid)).status, 400);
+  assert.equal((await review(5, { post_processing_runs: [{ path, runs: 1 }, { path, runs: 5 }] })).status, 400);
+  assert.equal((await review(6)).status, 400);
+  const priorVersion = order.version;
+  order = f.ok(await review('10/3'));
+  assert.equal((await review(4, { version: priorVersion })).status, 409);
+  assert.equal(operation().runs, '10/3');
+  assert.equal(operation().settled_runs, 4);
+  assert.equal(order.items[0].post_processing_consumed_quantity_fraction, '20/3');
+  assert.equal(order.items[1].available_quantity_fraction, '5/3');
+  assert.deepEqual(order.operation_routes[0].reports[0], original);
+  assert.deepEqual(await payroll(), [{ currency: 'CNY', amount_cents: 800 }]);
+  assert.equal(order.total_cost_cents, batchCost);
+  assert.equal(productionFinishPreview(order).post_processing_gaps[0].remaining, 1);
+  order = f.ok(await f.report(order, f.reportBody(order, 1)));
+  assert.equal(operation().runs, '13/3');
+  assert.equal(operation().settled_runs, 5);
+  order = f.ok(await review(4.5));
+  assert.equal(order.items[1].available_quantity, 0.5);
+  assert.deepEqual(await payroll(), [{ currency: 'CNY', amount_cents: 1000 }]);
+  order = await f.mutate(order, '/finish', {});
+  assert.equal(order.items[1].available_quantity, 0);
+  assert.equal(order.items[1].available_cost_cents, 0);
+  const backup = f.ok(await f.request('/backup'));
+  const forged = structuredClone(backup);
+  const row = forged.data.production_routes.find(row => row.path === path);
+  const data = JSON.parse(row.material_review);
+  data.materials[0].cost_cents++;
+  row.material_review = JSON.stringify(data);
+  assert.equal((await f.request('/backup/preview', { backup: forged })).status, 400);
+  await f.save('/backup/restore', { backup, ...f.ok(await f.request('/backup/preview', { backup })), confirmation: 'RESTORE_BUSINESS_DATA' });
+  order = await f.get(order.id);
+  assert.equal(operation().runs, 4.5);
+  order = await f.mutate(order, `/operations/${original.id}/void`, { quantity: 2, reason: '部分作废' });
+  assert.equal(operation().runs, 2.5);
+  assert.equal(operation().settled_runs, 3);
+  assert.equal(order.items[1].available_quantity, 2.5);
+  f.ok(await f.request('/backup/preview', { backup: f.ok(await f.request('/backup')) }));
+});
+
+test('shared material reviews apply releases before increases and roll back the whole review on shortage', async t => {
+  const f = await fixture(t);
+  const operation = id => ({ id, name: id, x: 24, y: 24, note: '', materials: [{ product_id: f.raw.id, quantity: 1 }] });
+  const route = f.ok(await f.route(undefined, { graph: { nodes: [operation('pack'), operation('label')], edges: [{ from: 'pack', to: 'label' }] } }));
+  let order = await f.mutate(await f.create(route, 20), '/start', {});
+  await f.issue(order.material_documents[0], [{ product_id: f.raw.id, quantity: 22 }]);
+  order = await f.complete(await f.get(order.id), 20);
+  order = f.ok(await f.report(order, f.reportBody(order, 1)));
+  order = f.ok(await f.report(order, { ...f.reportBody(order, 1), path: '@post:2', operation_node_id: 'label' }));
+  const review = runs => f.command(`/production-orders/${order.id}/consumption-review`, {
+    version: order.version, items: [{ product_id: f.raw.id, quantity: 19 }],
+    post_processing_runs: [{ path: '@post:1', runs }, { path: '@post:2', runs: 0 }],
+  });
+  assert.equal((await review(3.0001)).status, 400);
+  const unchanged = await f.get(order.id);
+  assert.equal(unchanged.version, order.version);
+  assert.equal(unchanged.items[0].actual_quantity, 20);
+  assert.equal(unchanged.operation_routes[1].material_runs, undefined);
+  order = f.ok(await review(3));
+  assert.deepEqual(order.operation_routes.map(r => r.material_runs), [3, 0]);
+  assert.equal(order.items[0].post_processing_consumed_quantity, 3);
+  assert.equal(order.items[0].available_quantity, 0);
+  assert.equal(order.items[0].available_cost_cents, 0);
+  f.ok(await f.request('/backup/preview', { backup: f.ok(await f.request('/backup')) }));
+});
+
 test('partially voiding post-processing restores proportional materials and preserves costs in backup', async t => {
   const f = await fixture(t), route = f.ok(await f.route([{ product_id: f.raw.id, quantity: 0.3333 }]));
   let order = await f.mutate(await f.create(route, 100), '/start', {});

@@ -259,16 +259,18 @@ export function productionFinishPreview(order) {
           };
         })
     : [];
-  // Use settled runs from the order. Flow progress includes pending work and reports are paginated.
+  // Run corrections affect material usage only. Never count pending work from the flow view.
   const reviewPostOperations = (order.operation_routes || [])
     .filter(route => route.product_coefficient != null && route.post_processing_materials?.length)
     .map(route => {
       const operation = route.operations[0];
-      const runs = exactQuantity(operation, 'completed_quantity');
+      const settled = exactQuantity(operation, 'completed_quantity');
+      const runs = route.material_runs == null ? settled : exactQuantity(route, 'material_runs');
       return {
         path: route.path,
         route_name: route.route_name,
         name: operation.name,
+        settled_runs: settled,
         runs,
         items: route.post_processing_materials.map(item => ({
           ...item,

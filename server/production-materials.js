@@ -445,7 +445,8 @@ export function validateProductionMaterialBackup(data) {
     const balances = materialBalances({ ...order, quantity_rounding: (data.production_quantity_rounding || []).filter(row => row.production_id === order.id && row.status === 'active'), items: data.production_items.filter(row => row.production_id === order.id), material_documents: documents,
       stage_direct_batches:stageDirectBatches(data,order.id),
       batches: data.production_batches.filter(row => row.production_id === order.id).map(batch => ({ ...batch, items: data.production_batch_items.filter(row => row.batch_id === batch.id) })) },
-      postMaterialUsage(data.production_operation_reports.filter(row => row.production_id === order.id)));
+      postMaterialUsage(data.production_operation_reports.filter(row => row.production_id === order.id),
+        data.production_routes.filter(row => row.production_id === order.id)));
     sumPostMaterialCosts(balances.map(item => ({ cost_cents: item.consumed_cost_cents })));
     if (balances.some(item => !validStoredQuantity(exactQuantity(item,'issued_quantity')) || !validStoredQuantity(exactQuantity(item,'returned_quantity')) || !validStoredQuantity(exactQuantity(item,'available_quantity')) || !money(item.available_cost_cents) ||
         item.available_quantity === 0 && item.available_cost_cents !== 0 || order.status === 'void' && item.available_quantity !== 0)) fail('备份生产材料余额或成本无效。');

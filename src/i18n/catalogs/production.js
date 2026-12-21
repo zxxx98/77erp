@@ -7511,9 +7511,24 @@ export default {
     "Dư địa còn lại"
   ],
   "production.finishPipeline.reviewPostRuns": [
-    "按已结算的 {{runs}} 次自动核算",
-    "Calculated from settled runs ({{runs}})",
-    "Tự động tính theo {{runs}} lần đã quyết toán"
+    "已结算 {{runs}} 次",
+    "Settled runs: {{runs}}",
+    "Đã quyết toán {{runs}} lần"
+  ],
+  "production.finishPipeline.materialRuns": [
+    "用料次数",
+    "Runs for materials",
+    "Số lần tính vật tư"
+  ],
+  "production.finishPipeline.materialRunsLabel": [
+    "{{name}} 用料次数",
+    "{{name}} runs for materials",
+    "Số lần tính vật tư cho {{name}}"
+  ],
+  "production.finishPipeline.reviewPostHint": [
+    "用料次数可填小数或分数，仅调整耗料和成本，不改变报工次数和计件工资。",
+    "Enter a decimal or fraction to adjust material use and cost. Reported runs and piecework pay stay unchanged.",
+    "Có thể nhập số thập phân hoặc phân số để điều chỉnh lượng vật tư tiêu hao và chi phí. Số lần báo công và lương sản phẩm không thay đổi."
   ],
   "production.finishPipeline.reviewInputLabel": [
     "{{name}} 复核耗料数量",

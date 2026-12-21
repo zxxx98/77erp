@@ -14,6 +14,7 @@ import { productionFinishPreview } from '../../shared/production.js';
 import {
   exactAdd,
   exactCompare,
+  exactMultiply,
   exactQuantity,
   exactSubtract,
   formatExactQuantity,
@@ -24,11 +25,12 @@ import {
 const formatQty = value => formatExactQuantity(value, getFormatLocale());
 const formatTime = value => new Date(value).toLocaleString(getFormatLocale(), { hour12: false });
 
-function PostProcessingReview({ operations }) {
+function PostProcessingReview({ operations, errors, locked, onChange }) {
   if (!operations.length) return null;
   return (
     <section className="production-finish-block" aria-label={t('production.finishPipeline.reviewPostProcessingList')}>
       <h3>{t('production.finishPipeline.reviewPostProcessingList')}</h3>
+      <p className="bom-hint">{t('production.finishPipeline.reviewPostHint')}</p>
       <div className="production-finish-card-list">
         {operations.map(operation => (
           <div className="production-finish-card" key={operation.path}>
@@ -37,8 +39,24 @@ function PostProcessingReview({ operations }) {
                 <strong>{operation.name}</strong>
                 {operation.route_name !== operation.name && <small>{operation.route_name}</small>}
               </div>
-              <small>{t('production.finishPipeline.reviewPostRuns', { runs: formatQty(operation.runs) })}</small>
+              <div className="production-finish-post-editor">
+                <small>{t('production.finishPipeline.reviewPostRuns', { runs: formatQty(operation.settled_runs) })}</small>
+                {operation.settled_runs > 0 && (
+                  <label>
+                    {t('production.finishPipeline.materialRuns')}
+                    <Input
+                      aria-label={t('production.finishPipeline.materialRunsLabel', { name: operation.name })}
+                      aria-invalid={errors.has(operation.path)}
+                      disabled={locked}
+                      inputMode="text"
+                      value={operation.input}
+                      onChange={event => onChange(operation.path, event.target.value)}
+                    />
+                  </label>
+                )}
+              </div>
             </div>
+            {errors.has(operation.path) && <span className="form-error" role="alert">{errors.get(operation.path)}</span>}
             <div className="erp-table-wrap erp-table-mobile-stack">
               <table className="erp-table production-finish-review-table" aria-label={operation.name}>
                 <thead>
@@ -61,7 +79,7 @@ function PostProcessingReview({ operations }) {
                         {formatQty(exactQuantity(item, 'planned_quantity'))} {item.unit}
                       </td>
                       <td className="erp-col-num" data-label={t('production.actualUsageCol')}>
-                        {formatQty(exactQuantity(item, 'actual_quantity'))} {item.unit}
+                        {operation.parsed == null ? '—' : `${formatQty(exactMultiply(item.quantity, operation.parsed))} ${item.unit}`}
                       </td>
                     </tr>
                   ))}
@@ -158,23 +176,30 @@ export function ProductionFinishPipeline({
     const parsedValues = new Map();
     const poolDeltas = new Map();
     const positiveDeltasByPool = new Map();
-    let hasValueChanges = false;
-    let hasReasonChanges = false;
+    const postChanges = [];
+    const inputChanges = [];
 
     for (const entry of reviewEntries) {
-      const raw = reviewOverrides[entry.key] ?? quantityInput(entry.recorded);
-      const trimmed = String(raw ?? '').trim();
+      const raw = reviewOverrides[entry.key];
       const reason = String(reviewReasons[entry.key] ?? '').trim();
-      if (reason) hasReasonChanges = true;
       try {
-        const parsed = parseExactQuantity(trimmed, false);
+        // A rounded display value must not change untouched inputs on a post-only review.
+        const parsed = raw == null ? entry.recorded : parseExactQuantity(raw);
         parsedValues.set(entry.key, parsed);
         if (entry.cannotBeZero && exactCompare(parsed, 0) <= 0) {
           errors.set(entry.key, `${entry.name} ${t('production.finishPipeline.reviewSemiRequired')}`);
           continue;
         }
         const delta = exactSubtract(parsed, entry.recorded);
-        if (exactCompare(delta, 0) !== 0) hasValueChanges = true;
+        if (exactCompare(delta, 0) !== 0 || reason) {
+          inputChanges.push({
+            ...(order.stage_workflow
+              ? { stage_path: entry.stage_path, input_path: entry.input_path }
+              : { product_id: entry.product_id }),
+            quantity: parsed,
+            ...(reason ? { variance_reason: reason } : {}),
+          });
+        }
         poolDeltas.set(entry.poolKey, exactAdd(poolDeltas.get(entry.poolKey) ?? 0, delta));
         if (exactCompare(delta, 0) > 0) {
           const list = positiveDeltasByPool.get(entry.poolKey) || [];
@@ -182,8 +207,39 @@ export function ProductionFinishPipeline({
           positiveDeltasByPool.set(entry.poolKey, list);
         }
       } catch (error) {
-        hasValueChanges = true;
         errors.set(entry.key, productionMessage(error.message));
+      }
+    }
+
+    const postOperations = preview.review_post_processing_operations.map(operation => {
+      const input = reviewOverrides[operation.path] ?? quantityInput(operation.runs);
+      try {
+        const parsed = reviewOverrides[operation.path] == null ? operation.runs : parseExactQuantity(input);
+        const delta = exactSubtract(parsed, operation.runs);
+        if (exactCompare(delta, 0) !== 0) {
+          postChanges.push({ path: operation.path, runs: parsed });
+          for (const item of operation.items) {
+            const poolKey = `raw:${item.product_id}`;
+            poolDeltas.set(poolKey, exactAdd(poolDeltas.get(poolKey) ?? 0, exactMultiply(item.quantity, delta)));
+          }
+        }
+        return { ...operation, input, parsed };
+      } catch (error) {
+        errors.set(operation.path, productionMessage(error.message));
+        return { ...operation, input, parsed: null };
+      }
+    });
+    for (const operation of postOperations) {
+      if (operation.parsed == null || exactCompare(operation.parsed, operation.runs) <= 0) continue;
+      for (const item of operation.items) {
+        const available = exactQuantity(order.items.find(row => row.product_id === item.product_id), 'available_quantity');
+        const shortage = exactSubtract(poolDeltas.get(`raw:${item.product_id}`), available);
+        if (exactCompare(shortage, 0) > 0) {
+          errors.set(operation.path, `${item.name} · ${t('production.registration.missing', {
+            quantity: formatQty(shortage), unit: item.unit,
+          })}`);
+          break;
+        }
       }
     }
 
@@ -211,9 +267,10 @@ export function ProductionFinishPipeline({
       errors,
       parsedValues,
       poolDeltas,
-      hasValueChanges,
-      hasReasonChanges,
-      hasChanges: hasValueChanges || hasReasonChanges,
+      inputChanges,
+      postOperations,
+      postChanges,
+      hasChanges: inputChanges.length > 0 || postChanges.length > 0 || errors.size > 0,
       hasError: errors.size > 0,
     };
   })();
@@ -389,32 +446,11 @@ export function ProductionFinishPipeline({
       }
       return;
     }
-    const payload = order.stage_workflow
-      ? {
-          version: order.version,
-          stage_inputs: reviewEntries.map(entry => {
-            const qty = parsedReview.parsedValues.get(entry.key);
-            const reason = String(reviewReasons[entry.key] ?? '').trim();
-            return {
-              stage_path: entry.stage_path,
-              input_path: entry.input_path,
-              quantity: qty,
-              ...(reason ? { variance_reason: reason } : {}),
-            };
-          }),
-        }
-      : {
-          version: order.version,
-          items: reviewEntries.map(entry => {
-            const qty = parsedReview.parsedValues.get(entry.key);
-            const reason = String(reviewReasons[entry.key] ?? '').trim();
-            return {
-              product_id: entry.product_id,
-              quantity: qty,
-              ...(reason ? { variance_reason: reason } : {}),
-            };
-          }),
-        };
+    const payload = { version: order.version };
+    if (parsedReview.inputChanges.length) {
+      payload[order.stage_workflow ? 'stage_inputs' : 'items'] = parsedReview.inputChanges;
+    }
+    if (parsedReview.postChanges.length) payload.post_processing_runs = parsedReview.postChanges;
     const fresh = await sendOrderAction('/consumption-review', payload);
     setReviewOverrides({});
     setReviewReasons({});
@@ -691,7 +727,12 @@ export function ProductionFinishPipeline({
                 </div>
               )}
             </div>
-            <PostProcessingReview operations={preview.review_post_processing_operations} />
+            <PostProcessingReview
+              operations={parsedReview.postOperations}
+              errors={parsedReview.errors}
+              locked={locked}
+              onChange={(path, value) => setReviewOverrides(prev => ({ ...prev, [path]: value }))}
+            />
           </div>
         )}
 

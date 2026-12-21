@@ -5,7 +5,7 @@ import { stageLedger, allocateStageComponents } from './production-stages.js';
 import { stageEventTime } from './production-stage-receipts.js';
 import { materialBalances } from './production-materials.js';
 import { readPostMaterialUsage } from './process-routes.js';
-import { postMaterialPlanByProduct } from './post-processing-materials.js';
+import { postMaterialPlanByProduct, savePostRunReview } from './post-processing-materials.js';
 import { productionRounding } from './production-rounding.js';
 import { productionPoolPathMap } from '../shared/production-pools.js';
 import { productionStageItems, stageInputCanBeZero } from '../shared/production-stages.js';
@@ -593,16 +593,50 @@ function reviewStageOrder(db, req, order, { actor, stockBefore, updateBatchTotal
   }
 }
 
+function postRunChanges(order, entries) {
+  if (entries === undefined) return [];
+  if (!order.material_workflow || !Array.isArray(entries) || !entries.length || entries.length > 50 ||
+      new Set(entries.map(row => row?.path)).size !== entries.length) fail('请核对后处理用料复核明细，每道工序只能提交一次。');
+  return entries.map(entry => {
+    const route = order.operation_routes.find(row => row.path === entry?.path);
+    if (route?.product_coefficient == null || !route.post_processing_materials?.length || !route.operations[0].completed_quantity)
+      fail('仅可调整已有结算记录且配置了固定材料的后处理工序。');
+    const runs = parseExactQuantity(entry.runs);
+    const previous = route.material_runs == null ? route.operations[0].completed_quantity : exactQuantity(route, 'material_runs');
+    return { route, runs, direction: exactCompare(runs, previous) };
+  }).filter(change => change.direction !== 0).sort((a, b) => a.route.id - b.route.id);
+}
+
 export function reviewProductionConsumption(db, req, order, helpers) {
   helpers.checkOpen(req, order);
   helpers.units(order);
   if (productionRounding(db, order.id).length) {
     fail('生产单已完结取整，请先回退后再复核耗料。', 409);
   }
-  if (order.stage_workflow) {
-    reviewStageOrder(db, req, order, helpers);
-  } else {
-    reviewNonStageOrder(db, req, order, helpers);
+  const changes = postRunChanges(order, req.body.post_processing_runs);
+  const reviewBatches = req.body.post_processing_runs === undefined ||
+    (order.stage_workflow ? req.body.stage_inputs : req.body.items) !== undefined;
+  const applyChanges = rows => {
+    const pools = new Map(order.items.map(item => [item.product_id, {
+      quantity: exactQuantity(item, 'available_quantity'), cost_cents: item.available_cost_cents,
+    }]));
+    const at = new Date().toISOString(), by = helpers.actor(req);
+    for (const { route, runs } of rows) savePostRunReview(db, route, runs, pools, by, at);
+  };
+  // Release shared materials before charging any increases in the same transaction.
+  const reductions = changes.filter(change => change.direction < 0);
+  const increases = changes.filter(change => change.direction > 0);
+  if (reductions.length) {
+    applyChanges(reductions);
+    if (reviewBatches || increases.length) order = helpers.current(req);
   }
+  if (reviewBatches) {
+    if (order.stage_workflow) reviewStageOrder(db, req, order, helpers);
+    else reviewNonStageOrder(db, req, order, helpers);
+    if (increases.length) order = helpers.current(req);
+  }
+  if (increases.length) applyChanges(increases);
+  if (changes.length) db.prepare('UPDATE production_orders SET updated_at=?,updated_by_name=? WHERE id=?')
+    .run(new Date().toISOString(), helpers.actor(req), order.id);
   return helpers.current(req);
 }

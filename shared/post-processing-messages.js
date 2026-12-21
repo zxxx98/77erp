@@ -1,4 +1,6 @@
 export const postProcessingMessages = {
+  POST_REVIEW_INVALID: ['请核对后处理用料复核明细，每道工序只能提交一次。', 'Check the post-processing materials. Submit each operation only once.', 'Kiểm tra vật tư hậu xử lý. Mỗi công đoạn chỉ được gửi một lần.'],
+  POST_REVIEW_SETTLED: ['仅可调整已有结算记录且配置了固定材料的后处理工序。', 'Only post-processing operations with settled runs and fixed materials can be adjusted.', 'Chỉ có thể điều chỉnh công đoạn hậu xử lý có vật tư cố định và đã quyết toán ít nhất một lần.'],
   POST_TABLE_NOTE: ['工序表备注须为文本，最多 500 字。', 'The post-processing table note must be text of at most 500 characters.', 'Ghi chú bảng công đoạn hậu xử lý phải là văn bản không quá 500 ký tự.'],
   POST_TABLE_MATERIALS_REQUIRED: ['请为工序表中的每种固定材料填写有效的每次用量。', 'Enter a valid quantity per run for each fixed material in the table.', 'Nhập lượng dùng mỗi lần hợp lệ cho từng vật tư cố định trong bảng.'],
   POST_TABLE_MATERIAL_NOTE: ['后处理工序表的材料备注须为文本，最多 500 字。', 'A material note in a post-processing table must be text of at most 500 characters.', 'Ghi chú vật tư trong bảng công đoạn hậu xử lý phải là văn bản không quá 500 ký tự.'],
