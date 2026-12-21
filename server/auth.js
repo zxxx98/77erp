@@ -4,7 +4,7 @@ import { isSupportedLanguage } from './i18n.js';
 
 import { permissionKeys, hasPermission, canManage, usesProductionWorkspace } from '../shared/permissions.js';
 import { queueNotification } from './notifications.js';
-import { migratePositions, migrateBasicView, positionAuthorization, requirePositions, assignPositions, migrateUserPositions, installPositions, recordPositionChange } from './positions.js';
+import { migratePositions, migrateBasicView, positionAuthorization, requirePositions, assignPositions, migrateUserPositions, migrateSupplierReturnApproval, installPositions, recordPositionChange } from './positions.js';
 import { migrateProductionGroups, installProductionGroups, requireProductionGroup } from './production-groups.js';
 
 const deriveKey = promisify(scrypt);
@@ -57,6 +57,7 @@ export function installAuth(app, db, { publicOrigins = [] } = {}) {
   migrateProductionGroups(db);
   migrateBasicView(db);
   migrateUserPositions(db);
+  migrateSupplierReturnApproval(db);
   // installAuth runs after the business migrations, so orders and templates already exist here.
   for (const table of ['orders', 'templates']) {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all();
@@ -288,10 +289,10 @@ export function installAuth(app, db, { publicOrigins = [] } = {}) {
     if ((read && (path === '/ai/conversations' || /^\/ai\/conversations\/[0-9a-f-]+$/.test(path)) ||
          post && ['/ai/chat', '/ai/confirm'].includes(path)) && hasPermission(req.user, 'ai')) return next();
     if (post && /^\/orders\/\d+\/(approve|reject|cancel)$/.test(path)) {
-      const allowed = /\/cancel$/.test(path) ? ['purchase','sale','corrections'].some(key => hasPermission(req.user,key)) : hasPermission(req.user,'stock_approve');
+      const allowed = /\/cancel$/.test(path) ? ['purchase','sale','corrections'].some(key => hasPermission(req.user,key)) : ['stock_approve','supplier_return_approve'].some(key => hasPermission(req.user,key));
       return allowed ? next() : res.status(403).json({error:'需要相应开单或出入库审核权限。'});
     }
-    if (read && (path === '/orders' || /^\/orders\/\d+$/.test(path)) && ['stock_approve','purchase','sale','corrections'].some(key => hasPermission(req.user,key))) return next();
+    if (read && (path === '/orders' || /^\/orders\/\d+$/.test(path)) && ['stock_approve','supplier_return_approve','purchase','sale','corrections'].some(key => hasPermission(req.user,key))) return next();
     const legacyAllowed = (read && (
       ['/workspace','/data','/style','/warehouses','/categories','/contacts','/templates','/orders/export','/products','/orders','/dashboard'].includes(path) ||
       /^\/products\/barcode\/[^/]+$/.test(path) || /^\/products\/\d+$/.test(path) ||

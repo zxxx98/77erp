@@ -115,7 +115,7 @@ export function installOrderApproval(app, db) {
       const supplierCorrection = doc.kind === 'return' || doc.return_mode === 'replacement';
       if (action === 'cancel') {
         if (doc.created_by !== req.user.id || !hasPermission(req.user,supplierCorrection ? 'corrections' : doc.type === 'in' ? 'purchase' : 'sale')) fail('仅提交人可撤回自己的待审核单据。',403);
-      } else if (!hasPermission(req.user,'stock_approve')) fail('需要出入库审核权限。',403);
+      } else if (!hasPermission(req.user, supplierCorrection ? 'supplier_return_approve' : 'stock_approve')) fail('没有此业务操作的权限。',403);
       const request = operationRequest(db,req);
       if (request.previous) { db.exec('COMMIT'); return res.json(request.previous); }
       if (!Number.isSafeInteger(req.body.version) || req.body.version !== doc.version || doc.status !== 'pending' || doc.approval_origin !== 'workflow')

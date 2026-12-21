@@ -43,3 +43,31 @@ for(const device of ['desktop','mobile','pwa']) test(`${device} stock approval u
     expect(errors).toEqual([]);
   }finally{server.closeAllConnections();await new Promise(r=>server.close(r));db.close();}
 });
+
+for (const device of ['desktop', 'mobile', 'pwa']) test(`supplier return approval is independent on ${device}`, async ({page}) => {
+  if (device !== 'desktop') {
+    await page.setViewportSize({width:390,height:844});
+    await page.addInitScript(pwa => { Object.defineProperty(navigator,'userAgent',{value:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1'}); if (pwa) { const original=window.matchMedia.bind(window); window.matchMedia=q=>q==='(display-mode: standalone)'?{...original(q),matches:true,addEventListener(){},removeEventListener(){}}:original(q); } }, device === 'pwa');
+  }
+  const {app,db}=createApp(':memory:'); const server=app.listen(0,'127.0.0.1'); await new Promise(r=>server.once('listening',r)); const base=`http://127.0.0.1:${server.address().port}`;
+  const post=async(path,data)=>{const r=await page.request.post(base+'/api'+path,{data:{request_id:randomUUID(),...data}});const value=await r.json();expect(r.ok(),JSON.stringify(value)).toBe(true);return value;};
+  const notification=page.getByRole('complementary',{name:'审核通知'});
+  await page.addLocatorHandler(notification,()=>notification.getByRole('button',{name:'我知道了'}).click());
+  try {
+    await post('/auth/setup',{username:'approvaladmin',password:'Test-admin-123'});
+    const product=await post('/products',{name:'退货测试',barcode:'RETURN-TEST',category:'材料',unit:'kg',cost:2,price:4,threshold:0});
+    const source=await post('/orders',{type:'in',partner:'供应商',items:[{product_id:product.id,quantity:5,price:2}]});
+    await post(`/orders/${source.id}/approve`,{version:1});
+    const returned=await post(`/orders/${source.id}/returns`,{reason:'换货',return_mode:'exchange',items:[{product_id:product.id,quantity:2}]});
+    const position=await browserPosition(page.request,['supplier_return_approve'],base);
+    await post('/users',{position_id:position,username:'returnreviewer',employee_no:'returnreviewer',password:'Test-staff-123'});
+    await post('/auth/login',{username:'returnreviewer',password:'Test-staff-123'});
+    await page.goto(base+'/#sales?approval=ordinary');
+    const queue=page.getByRole('region',{name:'出入库单审核'});
+    await expect(queue).toContainText(returned.number);
+    await queue.getByRole('button',{name:'查看并审批',exact:true}).click();
+    const detail=page.getByRole('dialog'); await expect(detail).toContainText(returned.number);
+    page.once('dialog',dialog=>dialog.accept()); await detail.getByRole('button',{name:'审核通过',exact:true}).click();
+    await expect(detail).toHaveCount(0); expect(db.prepare('SELECT stock FROM products WHERE id=?').get(product.id).stock).toBe(3);
+  } finally {server.closeAllConnections();await new Promise(r=>server.close(r));db.close();}
+});

@@ -1,6 +1,8 @@
 export default {
   'stockApproval.permission': ['出入库审核','Stock approval','Duyệt nhập xuất kho'],
-  'stockApproval.permissionDescription': ['审核普通出入库、供应商退换货出库及补收入库、生产领补退料及成品入库','Approve stock documents, supplier returns and replacement receipts, production material movements and finished goods receipts','Duyệt nhập xuất kho, xuất trả hoặc đổi hàng nhà cung cấp, nhập hàng đổi, cấp và trả vật tư sản xuất, nhập thành phẩm'],
+  'stockApproval.supplierPermission': ['供应商退换货审核','Supplier return and exchange approval','Duyệt trả và đổi hàng nhà cung cấp'],
+  'stockApproval.supplierPermissionDescription': ['审核供应商退换货出库及换货补收入库','Approve supplier return and exchange stock-outs and replacement receipts','Duyệt xuất trả hoặc đổi hàng nhà cung cấp và nhập hàng đổi'],
+  'stockApproval.permissionDescription': ['审核普通出入库、生产领补退料及成品入库','Approve stock documents, production material movements and finished goods receipts','Duyệt nhập xuất kho, cấp và trả vật tư sản xuất, nhập thành phẩm'],
   'stockApproval.purchaseDescription': ['入库开单、扫码入库及提交审核','Create and scan inbound documents for approval','Lập và quét chứng từ nhập kho để trình duyệt'],
   'stockApproval.saleDescription': ['出库开单、扫码出库及提交审核','Create and scan outbound documents for approval','Lập và quét chứng từ xuất kho để trình duyệt'],
   'stockApproval.pending': ['待审核','Pending approval','Chờ duyệt'],

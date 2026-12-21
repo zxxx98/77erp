@@ -16,7 +16,7 @@ export function installTodoContext(app, db) {
 const sources = [
   { table: 'orders', key: 'order', approved: 'active', owner: 's.created_by', number: 's.number', title: 's.partner', label: `CASE WHEN s.return_mode='replacement' THEN 'supplier_replacement'
       WHEN s.return_mode='exchange' THEN 'supplier_exchange' WHEN s.kind='return' THEN 'supplier_return'
-      ELSE 'order_'||s.type END`, permission: "'stock_approve'", condition: "s.approval_origin='workflow'", at: 's.approved_at' },
+      ELSE 'order_'||s.type END`, permission: "CASE WHEN s.kind='return' OR s.return_mode='replacement' THEN 'supplier_return_approve' ELSE 'stock_approve' END", condition: "s.approval_origin='workflow'", at: 's.approved_at' },
   { table: 'production_material_documents', key: 'material', approved: 'confirmed', label: "'material_'||s.kind", at: 's.confirmed_at' },
   { table: 'production_receipts', key: 'receipt', approved: 'confirmed', label: "'receipt'", at: 's.confirmed_at' },
   { table: 'production_stage_receipts', key: 'stage_receipt', approved: 'confirmed', label: "'stage_receipt'", at: 's.confirmed_at' },
@@ -72,6 +72,7 @@ export function installTodos(app, db) {
       OR EXISTS (SELECT 1 FROM json_each(d.assigned_groups) g WHERE json_extract(g.value,'$.id')=${Number(user.production_group_id)||0})
       OR EXISTS (SELECT 1 FROM json_each(d.assigned_users) u WHERE json_extract(u.value,'$.id')=${user.id}))`;
     return `(d.permission='stock_approve' AND ${can('stock_approve')}
+      OR d.permission='supplier_return_approve' AND ${can('supplier_return_approve')}
       OR d.permission='production' AND ${can('production')}
       OR d.permission='operation_accept' AND ${can('operation_accept')} AND (${can('production')} OR ${can('production_register')} AND d.group_approvable AND ${assignment}))`;
   };

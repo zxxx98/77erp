@@ -18,7 +18,7 @@ export function OrderApprovalWorkspace({ data, type, onChanged, children, onCopy
   useLocale();
   const { can } = usePermissions();
   const id = useId();
-  const [route, setRoute] = useState(() => { const route = readRoute(); if (!window.location.hash.includes('approval=') && can('stock_approve') && !can('basic_view') && !can('purchase') && !can('sale')) route.selected = 'ordinary'; return route; });
+  const [route, setRoute] = useState(() => { const route = readRoute(); if (!window.location.hash.includes('approval=') && (can('stock_approve') || can('supplier_return_approve')) && !can('basic_view') && !can('purchase') && !can('sale')) route.selected = 'ordinary'; return route; });
   useEffect(() => {
     const update = () => setRoute(readRoute());
     window.addEventListener('hashchange', update);
@@ -32,7 +32,7 @@ export function OrderApprovalWorkspace({ data, type, onChanged, children, onCopy
   const ordinary = useQuery(queryPath('/orders', { approval: 1, type, status: 'pending', limit: 1 }), data);
   const tabs = [
     { key: 'records', label: type === 'in' ? translate("warehouse.warehousing.records") : type === 'out' ? translate("warehouse.outbound.records") : translate("warehouse.document.record") },
-    ...((inbound || outbound) ? [{ key: 'ordinary', label: translate(type === 'in' ? 'stockApproval.inQueue' : type === 'out' ? 'stockApproval.outQueue' : 'stockApproval.queue'), query: ordinary }] : []),
+    ...((inbound || outbound || can('supplier_return_approve')) ? [{ key: 'ordinary', label: translate(type === 'in' ? 'stockApproval.inQueue' : type === 'out' ? 'stockApproval.outQueue' : 'stockApproval.queue'), query: ordinary }] : []),
     ...(inbound ? [{ key: 'receipts', label: translate("warehouse.finished.products.awaiting.storage"), query: receipts }, { key: 'returns', label: translate("warehouse.returned.materials.awaiting.storage"), query: returns }] : []),
     ...(outbound ? [{ key: 'issues', label: translate("warehouse.picking.replenishing.materials.to.be.shipped.out.of.the.warehouse"), query: issues }] : []),
   ];

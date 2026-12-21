@@ -150,14 +150,16 @@ test('legacy and row-linked returns share one quantity limit and cannot select t
   assert.equal((await f.request(f.admin,'/backup/preview',{backup})).status,400);
 });
 
-test('supplier returns, exchanges and replacement receipts require stock approval for every posting', async t => {
+test('supplier returns, exchanges and replacement receipts have independent approval permission', async t => {
   const f = await fixture(t);
   const writer = await f.employee('returnwriter', ['corrections']);
-  const reviewer = await f.employee('returnreviewer', ['stock_approve']);
+  const reviewer = await f.employee('returnreviewer', ['supplier_return_approve']);
+  const stockReviewer = await f.employee('stockreviewer', ['stock_approve']);
   const request = (id, action, body) => f.command(writer.cookie, `/orders/${id}/${action}`, body);
   const review = (id, action = 'approve') => f.command(reviewer.cookie, `/orders/${id}/${action}`, {version:1, reason:'复核'});
   const source = await f.submit('in', 3);
-  assert.equal((await review(source.id)).status,200);
+  assert.equal((await review(source.id)).status,403);
+  assert.equal((await f.command(stockReviewer.cookie, `/orders/${source.id}/approve`, {version:1})).status,200);
   const initial = f.stock();
   const submit = async mode => {
     const result = await request(source.id,'returns',{reason:'来料退回',return_mode:mode,items:[{product_id:f.product.id,quantity:2}]});
@@ -175,6 +177,8 @@ test('supplier returns, exchanges and replacement receipts require stock approva
   const exchange = await submit('exchange');
   for (const id of [refund,exchange]) {
     assert.equal((await request(id,'approve',{version:1})).status,403);
+    assert.equal((await f.command(stockReviewer.cookie, `/orders/${id}/approve`, {version:1})).status,403);
+    assert.ok(!(await f.request(stockReviewer.cookie,'/todos')).data.items.some(item => item.source === 'order' && item.source_id === id));
     assert.equal((await request(id,'reject',{version:1,reason:'无审核权'})).status,403);
     assert.equal((await f.request(f.admin,`/orders/${id}`)).data.order.due_cents,0);
     assert.ok((await f.request(reviewer.cookie,'/todos')).data.items.some(item => item.source === 'order' && item.source_id === id));
@@ -202,4 +206,18 @@ test('supplier returns, exchanges and replacement receipts require stock approva
     assert.equal(doc.approved_by,reviewer.id);
     assert.ok(doc.approved_at);
   }
+});
+
+test('existing stock approval positions migrate once and later grants remain independent', async t => {
+  const f = await fixture(t);
+  const reviewer = await f.employee('migrationreviewer', ['stock_approve']);
+  const id = f.db.prepare('SELECT position_id FROM users WHERE id=?').get(reviewer.id).position_id;
+  const { migrateSupplierReturnApproval } = await import('../server/positions.js');
+  f.db.prepare("DELETE FROM app_metadata WHERE key='supplier_return_approval_v1'").run();
+  migrateSupplierReturnApproval(f.db);
+  const read = () => JSON.parse(f.db.prepare('SELECT permissions FROM positions WHERE id=?').get(id).permissions);
+  assert.ok(read().includes('supplier_return_approve'));
+  f.db.prepare('UPDATE positions SET permissions=? WHERE id=?').run(JSON.stringify(['stock_approve']),id);
+  migrateSupplierReturnApproval(f.db);
+  assert.deepEqual(read(),['stock_approve']);
 });

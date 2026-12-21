@@ -80,7 +80,7 @@ export function OrderApprovalContent({ order, onChanged, onCopy, onBusy }) {
     <p><strong>{t('warehouse.total')} {currencySymbol()}{money(order.total)}</strong></p>
     {action.error && <p className="form-error" role="alert">{localizeError(action.error)}</p>}
     <div className="material-actions stock-approval-actions">
-      {pending && can('stock_approve') && <><Button kind="primary" disabled={action.busy || navigator.onLine === false} onClick={() => process('approve')}>{t('stockApproval.approve')}</Button><Button disabled={action.busy} onClick={() => {setReasonAction('reject');setReason('');}}>{t('stockApproval.reject')}</Button></>}
+      {pending && can(correction ? 'supplier_return_approve' : 'stock_approve') && <><Button kind="primary" disabled={action.busy || navigator.onLine === false} onClick={() => process('approve')}>{t('stockApproval.approve')}</Button><Button disabled={action.busy} onClick={() => {setReasonAction('reject');setReason('');}}>{t('stockApproval.reject')}</Button></>}
       {pending && order.created_by === user.id && can(correction ? 'corrections' : order.type === 'in' ? 'purchase' : 'sale') && <Button disabled={action.busy} onClick={() => {setReasonAction('cancel');setReason('');}}>{t('stockApproval.cancel')}</Button>}
       {['rejected','cancelled'].includes(order.status) && !correction && onCopy && can(order.type === 'in' ? 'purchase' : 'sale') && <Button onClick={() => onCopy(order)}>{t('stockApproval.copy')}</Button>}
     </div>
@@ -139,7 +139,7 @@ export function OrderApprovals({data,type,initialQuery='',onChanged,onRefresh,on
               </div>
             </td>
             <td className="erp-col-actions">
-              <Button onClick={()=>setSelection({id:order.id,scope})}>{order.status==='pending'&&can('stock_approve')?t('warehouse.view.and.approve'):t('warehouse.view.details')}</Button>
+              <Button onClick={()=>setSelection({id:order.id,scope})}>{order.status==='pending'&&can(order.kind === 'return' || order.return_mode === 'replacement' ? 'supplier_return_approve' : 'stock_approve')?t('warehouse.view.and.approve'):t('warehouse.view.details')}</Button>
             </td>
           </tr>)}
         </tbody>

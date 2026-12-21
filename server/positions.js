@@ -230,3 +230,21 @@ export function migrateBasicView(db) {
     db.exec('COMMIT');
   } catch (error) { db.exec('ROLLBACK'); throw error; }
 }
+
+// Preserve existing approval grants once; subsequent position edits remain independent.
+export function migrateSupplierReturnApproval(db) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const key = 'supplier_return_approval_v1';
+    if (!db.prepare('SELECT 1 FROM app_metadata WHERE key=?').get(key)) {
+      const update = db.prepare('UPDATE positions SET permissions=?,version=version+1 WHERE id=?');
+      for (const row of db.prepare('SELECT id,permissions FROM positions').all()) {
+        const permissions = JSON.parse(row.permissions);
+        if (permissions.includes('stock_approve') && !permissions.includes('supplier_return_approve'))
+          update.run(JSON.stringify([...permissions, 'supplier_return_approve']), row.id);
+      }
+      db.prepare('INSERT INTO app_metadata(key,value) VALUES(?,?)').run(key, '1');
+    }
+    db.exec('COMMIT');
+  } catch (error) { db.exec('ROLLBACK'); throw error; }
+}
