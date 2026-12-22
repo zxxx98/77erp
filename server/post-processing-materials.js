@@ -156,19 +156,27 @@ function reviewedMaterial(product_id, quantity, prior, pool) {
     prior_quantity: prior.quantity, prior_cost_cents: prior.cost_cents };
 }
 
-export function savePostRunReview(db, route, runs, pools, by, at) {
+// A missing adjustment keeps pre-existing run-only reviews valid.
+function reviewRow(material, runs, quantity, prior, pool) {
+  const row = reviewedMaterial(material.product_id, quantity, prior, pool);
+  const adjustment = exactSubtract(quantity, exactMultiply(material.quantity, runs));
+  if (adjustment !== 0) row.adjustment = adjustment;
+  return row;
+}
+
+export function savePostRunReview(db, { route, runs, quantities }, pools, by, at) {
   const snapshot = db.prepare('SELECT id,material_review FROM production_routes WHERE id=?').get(route.id);
   const reports = db.prepare("SELECT id,route_snapshot_id,status,post_materials FROM production_operation_reports WHERE route_snapshot_id=? AND status='active' ORDER BY id").all(route.id);
   const usage = postMaterialUsage(reports, [snapshot]);
-  const materials = route.post_processing_materials.map(material => {
+  const materials = route.post_processing_materials.map((material, index) => {
     const prior = usage.get(material.product_id);
-    const quantity = exactMultiply(material.quantity, runs);
+    const quantity = quantities[index];
     if (!validExactQuantity(quantity)) fail(quantityError);
     const pool = pools.get(material.product_id);
     const delta = exactSubtract(quantity, prior.quantity);
     if (exactCompare(delta, pool.quantity) > 0)
       fail(`${material.name}已领未耗余额不足（当前 ${pool.quantity} ${material.unit}）。请先补料或核对复核耗料。`);
-    const row = reviewedMaterial(material.product_id, quantity, prior, pool);
+    const row = reviewRow(material, runs, quantity, prior, pool);
     pool.quantity = exactSubtract(pool.quantity, delta);
     pool.cost_cents += prior.cost_cents - row.cost_cents;
     return row;
@@ -185,8 +193,11 @@ export function voidReviewedPostRuns(db, route, report, quantity) {
   review.reported_runs -= quantity;
   review.runs = exactMax(0, exactSubtract(review.runs, quantity));
   if (review.reported_runs) {
-    review.materials = route.post_processing_materials.map((material, index) =>
-      reviewedMaterial(material.product_id, exactMultiply(material.quantity, review.runs), review.materials[index]));
+    review.materials = route.post_processing_materials.map((material, index) => {
+      const prior = review.materials[index];
+      const remaining = exactMax(0, exactSubtract(prior.quantity, exactMultiply(material.quantity, quantity)));
+      return reviewRow(material, review.runs, remaining, prior);
+    });
   }
   db.prepare('UPDATE production_routes SET material_review=? WHERE id=?').run(review.reported_runs ? JSON.stringify(review) : null, route.id);
 }
@@ -205,8 +216,9 @@ export function validatePostRunReview(route) {
       covered.reduce((sum, r) => sum + (r.status === 'active' ? r.quantity : 0), 0) !== review.reported_runs) fail(backupError);
   review.materials.forEach((row, index) => {
     const material = config[index];
-    if (!row || row.product_id !== material.product_id || row.quantity !== exactMultiply(material.quantity, review.runs) ||
+    if (!row || row.product_id !== material.product_id ||
         ![row.quantity, row.basis_quantity, row.prior_quantity].every(validAmount) ||
+        exactSubtract(row.quantity, exactMultiply(material.quantity, review.runs)) !== (row.adjustment ?? 0) ||
         ![row.cost_cents, row.prior_cost_cents, row.basis_cost_cents].every(validCost) ||
         exactCompare(exactSubtract(row.quantity, row.prior_quantity), row.basis_quantity) > 0) fail(backupError);
     const expected = reviewedMaterial(row.product_id, row.quantity,

@@ -102,7 +102,9 @@ export function ProductionOperations({ order, path = '', data, canRegister, onRe
           {route.post_processing_materials?.length > 0 && <ul className="post-processing-material-list">
             {route.post_processing_materials.map(row => <li key={row.product_id}>
               <strong>{row.name}</strong>
-              <p className="bom-hint">{t('production.fixedMaterialPerRun', { quantity: count(row.quantity), unit: row.unit })} · {t('production.fixedMaterialPlanned', { quantity: count(row.planned_quantity), unit: row.unit })}</p>
+              <p className="bom-hint">{t('production.fixedMaterialPerRun', { quantity: count(row.quantity), unit: row.unit })} · {t('production.fixedMaterialPlanned', { quantity: count(row.planned_quantity), unit: row.unit })}
+                {row.actual_quantity != null && <> · {t('production.actualUsageCol')} {formatExactQuantity(exactQuantity(row, 'actual_quantity'), getFormatLocale())} {row.unit}</>}
+              </p>
             </li>)}
           </ul>}
         </div>

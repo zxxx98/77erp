@@ -7526,9 +7526,9 @@ export default {
     "Số lần tính vật tư cho {{name}}"
   ],
   "production.finishPipeline.reviewPostHint": [
-    "用料次数可填小数或分数，仅调整耗料和成本，不改变报工次数和计件工资。",
-    "Enter a decimal or fraction to adjust material use and cost. Reported runs and piecework pay stay unchanged.",
-    "Có thể nhập số thập phân hoặc phân số để điều chỉnh lượng vật tư tiêu hao và chi phí. Số lần báo công và lương sản phẩm không thay đổi."
+    "修改用料次数会重算本工序全部材料，也可逐项调整实际用量。支持小数和分数，报工次数和计件工资保持不变。",
+    "Changing the run count recalculates all materials for this operation. You can also edit each quantity using decimals or fractions. Reported runs and piecework pay stay unchanged.",
+    "Đổi số lần tính vật tư sẽ tính lại toàn bộ vật tư của công đoạn này. Có thể chỉnh lượng dùng thực tế của từng vật tư bằng số thập phân hoặc phân số. Số lần báo công và lương sản phẩm không thay đổi."
   ],
   "production.finishPipeline.reviewInputLabel": [
     "{{name}} 复核耗料数量",

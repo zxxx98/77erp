@@ -272,10 +272,9 @@ export function productionFinishPreview(order) {
         name: operation.name,
         settled_runs: settled,
         runs,
-        items: route.post_processing_materials.map(item => ({
-          ...item,
-          ...quantityFields(exactMultiply(item.quantity, runs), 'actual_quantity'),
-        })),
+        items: route.post_processing_materials.map(item => item.actual_quantity != null ? item : {
+          ...item, ...quantityFields(exactMultiply(item.quantity, runs), 'actual_quantity'),
+        }),
       };
     });
   const poolMap = order.stage_workflow ? productionPoolPathMap(order) : new Map();

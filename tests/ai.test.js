@@ -1435,6 +1435,7 @@ test('AI distinguishes post-processing templates and explains output-based limit
   assert.match(prompt, /已领.*余额/);
   assert.match(prompt, /作废.*恢复.*材料/);
   assert.match(prompt, /后处理工艺也支持graph.price_tables/);
+  assert.match(prompt, /逐项修改材料实际用量.*actual_quantity_fraction.*不能按material_runs反推/);
   assert.match(prompt, /post_processing_operations用price_table_id/);
   assert.match(prompt, /新建生产单时选用整张表或不选，不自动继承 BOM/);
   assert.match(prompt, /可逐道添加工序.*导入整条工艺路线.*保留原设置/);
@@ -1472,14 +1473,19 @@ test('AI distinguishes post-processing templates and explains output-based limit
   await command(`/production-material-documents/${live.material_documents[0].id}/confirm`, { version: live.material_documents[0].version });
   live = (await f.request(f.admin, `/production-orders/${order.data.id}`)).data;
   live = await command(`/production-orders/${live.id}/complete`, { version: live.version, completed_quantity: 110, items: [{ product_id: raw.id, quantity: 110 }], scraps: [], note: '', finish_order: false });
-  await command(`/production-orders/${live.id}/operations/report`, { version: live.version, path: post.path, operation_node_id: 'pack', quantity: 5, note: '' });
+  live = await command(`/production-orders/${live.id}/operations/report`, { version: live.version, path: post.path, operation_node_id: 'pack', quantity: 5, note: '' });
+  await command(`/production-orders/${live.id}/consumption-review`, {
+    version: live.version, post_processing_runs: [{ path: post.path, materials: [{ product_id: raw.id, quantity: '28/3' }] }],
+  });
   f.use('get_production_order', { production_id: live.id });
   assert.equal((await f.chat(f.staff)).status, 200);
   result = JSON.parse(f.calls.at(-1).body.messages.find(m => m.role === 'tool').content);
   const reported = result.operation_routes.find(route => route.product_coefficient != null);
   assert.equal(reported.reports[0].post_processing_materials[0].quantity, 10);
-  assert.equal(result.items.find(row => row.product_id === raw.id).post_processing_consumed_quantity, 10);
-  assert.equal(result.items.find(row => row.product_id === raw.id).available_quantity, 2);
+  assert.equal(reported.material_runs, 5);
+  assert.equal(reported.post_processing_materials[0].actual_quantity_fraction, '28/3');
+  assert.equal(result.items.find(row => row.product_id === raw.id).post_processing_consumed_quantity_fraction, '28/3');
+  assert.equal(result.items.find(row => row.product_id === raw.id).available_quantity_fraction, '8/3');
   assert.ok(!JSON.stringify(result).includes('cost_cents'));
   assert.ok(!JSON.stringify(result).includes('post_materials'));
   f.use('search_process_routes', { route_kind: 'unknown' });

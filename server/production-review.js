@@ -16,6 +16,7 @@ import {
   exactSubtract,
   exactCompare,
   exactMin,
+  exactMultiply,
   exactSum,
   exactNumber,
   quantityFields,
@@ -135,7 +136,7 @@ function reviewNonStageOrder(db, req, order, { stockBefore, actor, updateBatchTo
       'actual_quantity',
     );
     if (item.is_post_processing_only && exactCompare(quantity, recorded) !== 0) {
-      fail(`${item.name}为后处理固定耗料，请在后处理工序中核对，不能在复核单修改。`);
+      fail(`${item.name}为后处理材料，请在复核单的「后处理工序用料」中调整。`);
     }
     return { item, quantity, recorded, variance_reason };
   });
@@ -597,14 +598,38 @@ function postRunChanges(order, entries) {
   if (entries === undefined) return [];
   if (!order.material_workflow || !Array.isArray(entries) || !entries.length || entries.length > 50 ||
       new Set(entries.map(row => row?.path)).size !== entries.length) fail('请核对后处理用料复核明细，每道工序只能提交一次。');
-  return entries.map(entry => {
+  const changes = [];
+  for (const entry of entries) {
     const route = order.operation_routes.find(row => row.path === entry?.path);
     if (route?.product_coefficient == null || !route.post_processing_materials?.length || !route.operations[0].completed_quantity)
       fail('仅可调整已有结算记录且配置了固定材料的后处理工序。');
-    const runs = parseExactQuantity(entry.runs);
     const previous = route.material_runs == null ? route.operations[0].completed_quantity : exactQuantity(route, 'material_runs');
-    return { route, runs, direction: exactCompare(runs, previous) };
-  }).filter(change => change.direction !== 0).sort((a, b) => a.route.id - b.route.id);
+    const recalculate = entry.runs !== undefined;
+    const runs = recalculate ? parseExactQuantity(entry.runs) : previous;
+    const overrides = new Map();
+    if (entry.materials !== undefined || !recalculate) {
+      const ids = new Set(route.post_processing_materials.map(item => item.product_id));
+      if (!Array.isArray(entry.materials) || !entry.materials.length || entry.materials.length > ids.size)
+        fail('请核对后处理工序的材料，每种材料只能提交一次。');
+      for (const item of entry.materials) {
+        if (!ids.delete(item?.product_id)) fail('请核对后处理工序的材料，每种材料只能提交一次。');
+        overrides.set(item.product_id, parseExactQuantity(item.quantity));
+      }
+    }
+
+    // An explicit run count resets every row. A materials-only edit preserves the other reviewed totals.
+    const current = route.post_processing_materials.map(item => exactQuantity(item, 'actual_quantity'));
+    const quantities = route.post_processing_materials.map((item, index) =>
+      overrides.get(item.product_id) ?? (recalculate ? exactMultiply(item.quantity, runs) : current[index]));
+    const directions = quantities.map((value, index) => exactCompare(value, current[index]));
+    const decrease = directions.includes(-1), increase = directions.includes(1);
+    // A single operation can release one material and draw another from a shared pool.
+    if (decrease) changes.push({ route, runs, release: true,
+      quantities: increase ? quantities.map((value, i) => exactMin(value, current[i])) : quantities });
+    if (increase || (!decrease && exactCompare(runs, previous) !== 0))
+      changes.push({ route, runs, release: false, quantities });
+  }
+  return changes.sort((a, b) => a.route.id - b.route.id);
 }
 
 export function reviewProductionConsumption(db, req, order, helpers) {
@@ -621,11 +646,11 @@ export function reviewProductionConsumption(db, req, order, helpers) {
       quantity: exactQuantity(item, 'available_quantity'), cost_cents: item.available_cost_cents,
     }]));
     const at = new Date().toISOString(), by = helpers.actor(req);
-    for (const { route, runs } of rows) savePostRunReview(db, route, runs, pools, by, at);
+    for (const change of rows) savePostRunReview(db, change, pools, by, at);
   };
   // Release shared materials before charging any increases in the same transaction.
-  const reductions = changes.filter(change => change.direction < 0);
-  const increases = changes.filter(change => change.direction > 0);
+  const reductions = changes.filter(change => change.release);
+  const increases = changes.filter(change => !change.release);
   if (reductions.length) {
     applyChanges(reductions);
     if (reviewBatches || increases.length) order = helpers.current(req);

@@ -50,7 +50,7 @@ function PostProcessingReview({ operations, errors, locked, onChange }) {
                       disabled={locked}
                       inputMode="text"
                       value={operation.input}
-                      onChange={event => onChange(operation.path, event.target.value)}
+                      onChange={event => onChange(operation.path, { runs: event.target.value })}
                     />
                   </label>
                 )}
@@ -63,7 +63,8 @@ function PostProcessingReview({ operations, errors, locked, onChange }) {
                   <tr>
                     <th scope="col">{t('production.material2')}</th>
                     <th scope="col" className="erp-col-num">{t('production.plannedUsage')}</th>
-                    <th scope="col" className="erp-col-num">{t('production.actualUsageCol')}</th>
+                    <th scope="col" className="erp-col-num">{t('production.finishPipeline.reviewPoolHeadroom')}</th>
+                    <th scope="col">{t('production.actualUsageCol')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -78,8 +79,29 @@ function PostProcessingReview({ operations, errors, locked, onChange }) {
                       <td className="erp-col-num" data-label={t('production.plannedUsage')}>
                         {formatQty(exactQuantity(item, 'planned_quantity'))} {item.unit}
                       </td>
-                      <td className="erp-col-num" data-label={t('production.actualUsageCol')}>
-                        {operation.parsed == null ? '—' : `${formatQty(exactMultiply(item.quantity, operation.parsed))} ${item.unit}`}
+                      <td className="erp-col-num" data-label={t('production.finishPipeline.reviewPoolHeadroom')}>
+                        {formatQty(item.headroom)} {item.unit}
+                      </td>
+                      <td className="erp-cell-full" data-label={t('production.actualUsageCol')}>
+                        {operation.settled_runs > 0 ? (
+                          <div className="erp-inline-field">
+                            <div className="production-finish-post-quantity">
+                              <Input
+                                aria-label={t('production.finishPipeline.reviewInputLabel', { name: `${operation.name} · ${item.name}` })}
+                                aria-invalid={errors.has(item.key)}
+                                disabled={locked || operation.parsed == null}
+                                inputMode="text"
+                                value={item.input}
+                                onChange={event => onChange(operation.path, {
+                                  ...operation.edits,
+                                  materials: { ...operation.edits.materials, [item.product_id]: event.target.value },
+                                })}
+                              />
+                              <span>{item.unit}</span>
+                            </div>
+                            {errors.has(item.key) && <span className="form-error" role="alert">{errors.get(item.key)}</span>}
+                          </div>
+                        ) : `${formatQty(exactQuantity(item, 'actual_quantity'))} ${item.unit}`}
                       </td>
                     </tr>
                   ))}
@@ -211,34 +233,52 @@ export function ProductionFinishPipeline({
       }
     }
 
+    const availableByProduct = new Map(order.items.map(item => [item.product_id, exactQuantity(item, 'available_quantity')]));
     const postOperations = preview.review_post_processing_operations.map(operation => {
-      const input = reviewOverrides[operation.path] ?? quantityInput(operation.runs);
+      const edits = reviewOverrides[operation.path] ?? {};
+      const input = edits.runs ?? quantityInput(operation.runs);
+      const recalculate = edits.runs != null;
+      let parsed = null;
       try {
-        const parsed = reviewOverrides[operation.path] == null ? operation.runs : parseExactQuantity(input);
-        const delta = exactSubtract(parsed, operation.runs);
-        if (exactCompare(delta, 0) !== 0) {
-          postChanges.push({ path: operation.path, runs: parsed });
-          for (const item of operation.items) {
-            const poolKey = `raw:${item.product_id}`;
-            poolDeltas.set(poolKey, exactAdd(poolDeltas.get(poolKey) ?? 0, exactMultiply(item.quantity, delta)));
-          }
-        }
-        return { ...operation, input, parsed };
+        parsed = recalculate ? parseExactQuantity(input) : operation.runs;
       } catch (error) {
         errors.set(operation.path, productionMessage(error.message));
-        return { ...operation, input, parsed: null };
       }
+
+      const materials = [];
+      const items = operation.items.map(item => {
+        const key = `${operation.path}:${item.product_id}`;
+        const recorded = exactQuantity(item, 'actual_quantity');
+        const raw = edits.materials?.[item.product_id];
+        if (parsed == null) return { ...item, key, input: '' };
+        const base = recalculate ? exactMultiply(item.quantity, parsed) : recorded;
+        // Calculated ratios may exceed manual input precision. Never round up the displayed total.
+        const input = raw ?? String(base);
+        try {
+          const quantity = raw == null ? base : parseExactQuantity(raw);
+          const delta = exactSubtract(quantity, recorded);
+          if (exactCompare(quantity, base) !== 0) materials.push({ product_id: item.product_id, quantity });
+          const poolKey = `raw:${item.product_id}`;
+          poolDeltas.set(poolKey, exactAdd(poolDeltas.get(poolKey) ?? 0, delta));
+          return { ...item, key, input, delta };
+        } catch (error) {
+          errors.set(key, productionMessage(error.message));
+          return { ...item, key, input };
+        }
+      });
+      if (parsed != null && (exactCompare(parsed, operation.runs) !== 0 || items.some(item => item.delta != null && item.delta !== 0))) {
+        postChanges.push({ path: operation.path, ...(recalculate ? { runs: parsed } : {}),
+          ...(materials.length ? { materials } : {}) });
+      }
+      return { ...operation, input, parsed, edits, items };
     });
     for (const operation of postOperations) {
-      if (operation.parsed == null || exactCompare(operation.parsed, operation.runs) <= 0) continue;
       for (const item of operation.items) {
-        const available = exactQuantity(order.items.find(row => row.product_id === item.product_id), 'available_quantity');
-        const shortage = exactSubtract(poolDeltas.get(`raw:${item.product_id}`), available);
-        if (exactCompare(shortage, 0) > 0) {
-          errors.set(operation.path, `${item.name} · ${t('production.registration.missing', {
-            quantity: formatQty(shortage), unit: item.unit,
+        item.headroom = exactSubtract(availableByProduct.get(item.product_id) ?? 0, poolDeltas.get(`raw:${item.product_id}`) ?? 0);
+        if (exactCompare(item.delta ?? 0, 0) > 0 && exactCompare(item.headroom, 0) < 0) {
+          errors.set(item.key, `${item.name} · ${t('production.registration.missing', {
+            quantity: formatQty(exactSubtract(0, item.headroom)), unit: item.unit,
           })}`);
-          break;
         }
       }
     }

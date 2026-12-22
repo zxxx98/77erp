@@ -54,10 +54,11 @@ for (const mode of ['desktop', 'Pixel 7', 'pwa']) {
       const raw = await product('管道原料');
       const extraRaw = await product('管道辅料');
       const tape = await product('封箱胶带');
-      db.prepare('UPDATE products SET stock=100, inventory_value_cents=100000 WHERE id IN (?,?,?)').run(raw.id, extraRaw.id, tape.id);
+      const strap = await product('打包带');
+      db.prepare('UPDATE products SET stock=100, inventory_value_cents=100000 WHERE id IN (?,?,?,?)').run(raw.id, extraRaw.id, tape.id, strap.id);
       const packing = await post('/process-routes', {
         name: '包装路线', route_kind: 'post_processing', enabled: 1, note: '',
-        graph: { nodes: [{ id: 'pack', name: '装箱', x: 24, y: 24, note: '', materials: [{ product_id: tape.id, quantity: 0.25 }] }], edges: [] },
+        graph: { nodes: [{ id: 'pack', name: '装箱', x: 24, y: 24, note: '', materials: [{ product_id: tape.id, quantity: 0.25 }, { product_id: strap.id, quantity: 0.5 }] }], edges: [] },
       });
 
       const childBom = await post('/boms', {
@@ -93,7 +94,7 @@ for (const mode of ['desktop', 'Pixel 7', 'pwa']) {
       const initDoc = order.material_documents[0];
       await post(`/production-material-documents/${initDoc.id}/confirm`, {
         version: initDoc.version,
-        items: [{ product_id: raw.id, quantity: 6 }, { product_id: extraRaw.id, quantity: 4 }, { product_id: tape.id, quantity: 1 }],
+        items: [{ product_id: raw.id, quantity: 6 }, { product_id: extraRaw.id, quantity: 4 }, { product_id: tape.id, quantity: 1 }, { product_id: strap.id, quantity: 2 }],
       });
 
       // Exhaust the initial batch so the increase to 1/2 must use later output.
@@ -139,11 +140,16 @@ for (const mode of ['desktop', 'Pixel 7', 'pwa']) {
       await expect(dialog.getByText('封箱胶带', { exact: true })).toHaveCount(1);
       await expect(packingTable.getByText('封箱胶带', { exact: true })).toBeVisible();
       await expect(packingTable.getByText('1 kg', { exact: true })).toBeVisible();
-      await expect(packingTable.getByText('0.25 kg', { exact: true })).toBeVisible();
+      const tapeInput = packingTable.getByLabel('装箱 · 封箱胶带 复核耗料数量', { exact: true });
+      const strapInput = packingTable.getByLabel('装箱 · 打包带 复核耗料数量', { exact: true });
+      await expect(tapeInput).toHaveValue('0.25');
+      await expect(strapInput).toHaveValue('0.5');
       const materialRuns = postReview.getByLabel('装箱 用料次数', { exact: true });
       await expect(materialRuns).toHaveValue('1');
+      await materialRuns.fill('0.0001/9999');
+      await expect(tapeInput).toHaveValue('1/399960000');
       await materialRuns.fill('5');
-      await expect(postReview.getByRole('alert')).toContainText('封箱胶带');
+      await expect(postReview.getByRole('alert').first()).toContainText('封箱胶带');
       await expect(dialog.getByRole('button', { name: '保存复核', exact: true })).toBeDisabled();
       await dialog.getByRole('button', { name: '还原当前值', exact: true }).click();
       await expect(materialRuns).toHaveValue('1');
@@ -155,8 +161,27 @@ for (const mode of ['desktop', 'Pixel 7', 'pwa']) {
       expect(body.stage_inputs).toBeUndefined();
       await expect(dialog.getByRole('button', { name: '下一步：单据与在制', exact: true })).toBeEnabled();
       await expect(materialRuns).toHaveValue('0.9');
+      await expect(tapeInput).toHaveValue('0.225');
+      await tapeInput.fill('1.01');
+      await expect(tapeInput).toHaveAttribute('aria-invalid', 'true');
+      await expect(dialog.getByRole('button', { name: '保存复核', exact: true })).toBeDisabled();
+      await tapeInput.fill('1/3');
+      await expect(strapInput).toHaveValue('0.45');
+      await expect(materialRuns).toHaveValue('0.9');
+      const rowSave = page.waitForRequest(request => request.url().endsWith('/consumption-review'));
+      await dialog.getByRole('button', { name: '保存复核', exact: true }).click();
+      expect((await rowSave).postDataJSON().post_processing_runs).toEqual([
+        { path:'@post:1', materials:[{ product_id:tape.id, quantity:'1/3' }] },
+      ]);
+      await expect(dialog.getByRole('button', { name: '下一步：单据与在制', exact: true })).toBeEnabled();
+      await expect(tapeInput).toHaveValue('1/3');
+      await strapInput.fill('0');
       await materialRuns.fill('3/2');
-      await expect(packingTable.getByText('0.375 kg', { exact: true })).toBeVisible();
+      await expect(tapeInput).toHaveValue('0.375');
+      await expect(strapInput).toHaveValue('0.75');
+      await tapeInput.fill('0.4');
+      await expect(strapInput).toHaveValue('0.75');
+      await postReview.screenshot({ path: test.info().outputPath(`${mode}-post-review.png`) });
       await expect(postReview).toContainText('已结算 1 次');
       expect(await postReview.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       await dialog.getByLabel('管道半成品 · 管道原料 复核耗料数量', { exact: true }).fill('3.5');
@@ -188,7 +213,8 @@ for (const mode of ['desktop', 'Pixel 7', 'pwa']) {
       // extraRaw: balance 11/3, rounding 1/15000 (0.0001), returnable = 3.6666.
       await expect(dialog.getByLabel('管道辅料 完结退料数量', { exact: true })).toHaveValue('3.6666');
       await expect(dialog.getByLabel('管道原料 完结退料数量', { exact: true })).toHaveValue('2.5');
-      await expect(dialog.getByLabel('封箱胶带 完结退料数量', { exact: true })).toHaveValue('0.625');
+      await expect(dialog.getByLabel('封箱胶带 完结退料数量', { exact: true })).toHaveValue('0.6');
+      await expect(dialog.getByLabel('打包带 完结退料数量', { exact: true })).toHaveValue('1.25');
       await dialog.getByLabel('管道原料 完结退料数量', { exact: true }).fill('1.5');
       await dialog.getByLabel('退料申请备注', { exact: true }).fill('管道退回余料');
       await dialog.getByRole('button', { name: '下一步：完结预览', exact: true }).click();
@@ -212,6 +238,7 @@ for (const mode of ['desktop', 'Pixel 7', 'pwa']) {
       expect(completed.status).toBe('completed');
       expect(completed.operation_routes[0].operations[0].completed_quantity).toBe(1);
       expect(completed.operation_routes[0].material_runs).toBe(1.5);
+      expect(completed.operation_routes[0].post_processing_materials.map(item => item.actual_quantity)).toEqual([0.4, 0.75]);
       expect(completed.settled_completed_quantity).toBe(0.3334);
       const returnDoc = completed.material_documents.at(-1);
       expect(returnDoc.kind).toBe('return');

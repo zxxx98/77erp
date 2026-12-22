@@ -4813,9 +4813,9 @@ export const validationMessages = {
     "Số lượng tiêu hao kiểm tra phải không âm và tối đa 4 chữ số thập phân."
   ],
   "PRODUCTION_REVIEW_POST_PROCESSING_FIXED": [
-    "{p0}为后处理固定耗料，请在后处理工序中核对，不能在复核单修改。",
-    "{p0} is fixed post-processing consumption; adjust it in post-processing reports instead of the review sheet.",
-    "{p0} là tiêu hao cố định sau xử lý; hãy điều chỉnh tại công đoạn sau xử lý."
+    "{p0}为后处理材料，请在复核单的「后处理工序用料」中调整。",
+    "Adjust {p0} in the post-processing materials section of the review sheet.",
+    "Điều chỉnh {p0} trong phần vật tư hậu xử lý của phiếu rà soát."
   ],
   "PRODUCTION_REVIEW_ISSUED_INSUFFICIENT": [
     "{p0}已领未耗余额不足（当前 {p1} {p2}）。请先补料或核对复核耗料。",

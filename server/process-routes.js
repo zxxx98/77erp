@@ -328,6 +328,12 @@ export function readProductionRoutes(db, order) {
       const runs = exactAdd(review.runs, operations[0].completed_quantity - review.reported_runs);
       Object.assign(route, quantityFields(runs, 'material_runs'), { material_reviewed_at: review.at, material_reviewed_by: review.by });
     }
+    if (isPost) {
+      // Use the complete ledger, including reports settled after the review cutoff.
+      const usage = postMaterialUsage(all, [row]);
+      for (const material of route.post_processing_materials)
+        Object.assign(material, quantityFields(usage.get(material.product_id)?.quantity ?? 0, 'actual_quantity'));
+    }
     return { ...route, operations, reports: all.slice(-100).reverse().map(report => readPostMaterialReport(report, graph, isPost)), report_count: all.length };
   });
   for (const group of productionPools(order)) {

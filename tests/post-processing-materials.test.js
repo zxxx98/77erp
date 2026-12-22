@@ -449,6 +449,96 @@ for (const staged of [false, true]) test(`material run review keeps original pos
   f.ok(await f.request('/backup/preview', { backup: f.ok(await f.request('/backup')) }));
 });
 
+for (const staged of [false, true]) test(`post review edits individual materials without changing reports or pay (${staged ? 'staged' : 'ordinary'})`, async t => {
+  const f = await fixture(t, { staged });
+  const raw = quantity => ({ product_id: f.raw.id, quantity });
+  const label = quantity => ({ product_id: f.label.id, quantity });
+  const route = f.ok(await f.route([raw(2), label(1)]));
+  let order = await f.mutate(await f.create(route, 100), '/start', {});
+  await f.issue(order.material_documents[0], [raw(110), label(5)]);
+  order = await f.get(order.id);
+  if (staged) order = await f.complete(order, 100, '1');
+  order = await f.complete(order, 100);
+  const review = (materials, extra = {}) => f.command(`/production-orders/${order.id}/consumption-review`, {
+    version: order.version, post_processing_runs: [{ path: '@post:1', materials, ...extra }],
+  });
+  assert.equal((await review([raw(1)])).status, 400);
+  order = f.ok(await f.report(order, f.reportBody(order, 4)));
+  const report = order.operation_routes[0].reports[0];
+  const before = order.items;
+  const batchCost = order.total_cost_cents;
+  const operation = () => productionFinishPreview(order).review_post_processing_operations[0];
+  const actual = () => operation().items.map(row => row.actual_quantity_fraction || row.actual_quantity);
+  for (const invalid of [undefined, [], [null], [raw(1), raw(2)], [raw(-1)], [label('1/0')], [label(0.00001)],
+    [raw(0), label(6)], [{ product_id: f.parent.id, quantity: 1 }]]) {
+    assert.equal((await review(invalid)).status, 400, JSON.stringify(invalid));
+  }
+  const unchanged = await f.get(order.id);
+  assert.equal(unchanged.version, order.version);
+  assert.deepEqual(unchanged.items, before);
+  order = f.ok(await review([label('7/3'), raw(9.5)]));
+  assert.deepEqual(actual(), [9.5, '7/3']);
+  assert.deepEqual(order.items.map(row => row.available_quantity_fraction || row.available_quantity), [0.5, '8/3']);
+  assert.equal(order.items[0].post_processing_consumed_cost_cents,
+    before[0].post_processing_consumed_cost_cents + allocate(before[0].available_cost_cents, 1.5, 2));
+  assert.equal(order.items[1].post_processing_consumed_cost_cents, allocate(before[1].post_processing_consumed_cost_cents, '7/3', 4));
+  assert.equal(operation().runs, 4);
+  order = f.ok(await review([raw(0)]));
+  assert.deepEqual(actual(), [0, '7/3']);
+  assert.equal(order.items[0].post_processing_consumed_cost_cents, 0);
+  order = f.ok(await review([label('7/3')], { runs: '7/2' }));
+  assert.deepEqual(actual(), [7, '7/3']);
+  assert.deepEqual(order.operation_routes[0].reports[0], report);
+  assert.equal(order.total_cost_cents, batchCost);
+  assert.equal(order.completed_quantity, 100);
+  assert.deepEqual(f.ok(await f.request(`/payroll/production-order?production_id=${order.id}`)).currencies,
+    [{ currency: 'CNY', amount_cents: 800 }]);
+
+  order = f.ok(await f.report(order, f.reportBody(order, 1)));
+  assert.deepEqual(actual(), [9, '10/3']);
+  assert.equal(operation().settled_runs, 5);
+  const backup = f.ok(await f.request('/backup'));
+  const forged = structuredClone(backup);
+  const snapshot = forged.data.production_routes.find(row => row.path === '@post:1');
+  const data = JSON.parse(snapshot.material_review);
+  delete data.materials[1].adjustment;
+  snapshot.material_review = JSON.stringify(data);
+  assert.equal((await f.request('/backup/preview', { backup: forged })).status, 400);
+  await f.save('/backup/restore', { backup, ...f.ok(await f.request('/backup/preview', { backup })), confirmation: 'RESTORE_BUSINESS_DATA' });
+  order = await f.get(order.id);
+  assert.deepEqual(actual(), [9, '10/3']);
+  order = await f.mutate(order, `/operations/${report.id}/void`, { quantity: 2, reason: '部分作废' });
+  assert.deepEqual(actual(), [5, '4/3']);
+  order = await f.mutate(order, `/operations/${report.id}/void`, { reason: '撤销剩余次数' });
+  assert.deepEqual(actual(), [2, 1]);
+  f.ok(await f.request('/backup/preview', { backup: f.ok(await f.request('/backup')) }));
+});
+
+test('mixed row increases and decreases exchange fully issued materials across operations atomically', async t => {
+  const f = await fixture(t);
+  const rows = (a, b) => [{ product_id:f.raw.id, quantity:a }, { product_id:f.label.id, quantity:b }];
+  const operation = id => ({ id, name:id, x:24, y:24, note:'', materials:rows(1, 1) });
+  const route = f.ok(await f.route(undefined, { graph: { nodes: [operation('pack'), operation('label')], edges: [{ from:'pack', to:'label' }] } }));
+  let order = await f.mutate(await f.create(route, 20), '/start', {});
+  await f.issue(order.material_documents[0]);
+  order = await f.complete(await f.get(order.id), 20);
+  order = f.ok(await f.report(order, f.reportBody(order, 1)));
+  order = f.ok(await f.report(order, { ...f.reportBody(order, 1), path:'@post:2', operation_node_id:'label' }));
+  const review = amount => f.command(`/production-orders/${order.id}/consumption-review`, {
+    version:order.version, post_processing_runs:[
+      { path:'@post:1', materials:rows(0, 2) }, { path:'@post:2', materials:rows(amount, 0) },
+    ],
+  });
+  assert.equal((await review(2.01)).status, 400);
+  assert.deepEqual((await f.get(order.id)).operation_routes, order.operation_routes);
+  const cost = order.post_processing_material_cost_cents;
+  order = f.ok(await review(2));
+  assert.deepEqual(order.operation_routes.map(route => route.post_processing_materials.map(row => row.actual_quantity)), [[0, 2], [2, 0]]);
+  assert.equal(order.post_processing_material_cost_cents, cost);
+  assert.ok(order.items.every(row => row.available_quantity === 0 && row.available_cost_cents === 0));
+  f.ok(await f.request('/backup/preview', { backup: f.ok(await f.request('/backup')) }));
+});
+
 test('shared material reviews apply releases before increases and roll back the whole review on shortage', async t => {
   const f = await fixture(t);
   const operation = id => ({ id, name: id, x: 24, y: 24, note: '', materials: [{ product_id: f.raw.id, quantity: 1 }] });
