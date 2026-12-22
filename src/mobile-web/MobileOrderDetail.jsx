@@ -33,7 +33,7 @@ export function MobileOrderDetail({ order, Modal, onClose, onSaved, onCopy, onVi
       {order.approved_at && <p className="material-muted">{translate('stockApproval.approver')}：{order.approved_by_name} · {new Date(order.approved_at).toLocaleString(getFormatLocale())}</p>}
       {order.note && <section className="mw-card mw-stack"><span className="mw-muted">{translate("warehouse.remarks")}</span><p>{order.note}</p></section>}
       {!transfer && order.kind !== 'internal' && !order.return_mode && can('finance') && <Payments order={order} />}
-      {!transfer && can('corrections') && <OrderActions order={order} onSaved={onSaved} />}
+      {!transfer && (can('corrections') || can('supplier_return_submit')) && <OrderActions order={order} onSaved={onSaved} />}
     </div><div className="modal-footer"><MobileButton onClick={onClose}>{translate("warehouse.close.details")}</MobileButton></div>
   </Modal>;
 }

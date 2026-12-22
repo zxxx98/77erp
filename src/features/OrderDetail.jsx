@@ -110,7 +110,7 @@ function OrderDetail({ order, onClose, onSaved, isAdmin, onCopy, onViewOrder }) 
           <div className="info-box">{translate("warehouse.there.is.no.amount.involved.in.inter.warehouse.transfers.and.the")}</div>
         )}
         {!transfer && order.kind !== 'internal' && !order.return_mode && can('finance') && <Payments order={order} />}
-        {!transfer && can('corrections') && <OrderActions order={order} onSaved={onSaved} />}
+        {!transfer && (can('corrections') || can('supplier_return_submit')) && <OrderActions order={order} onSaved={onSaved} />}
       </div>
       <div className="modal-footer order-form-footer">
         <div>

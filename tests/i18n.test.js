@@ -43,9 +43,14 @@ test('switching languages updates dynamic metadata and number formats without tr
     assert.equal(getLocale(), 'en');
     assert.equal(t('common.save'), 'Save');
     assert.equal(permissionOptions.find(option => option.key === 'purchase').label, 'Stock in');
+    const submission = permissionOptions.find(option => option.key === 'supplier_return_submit');
+    assert.equal(submission.label, 'Supplier return and exchange requests');
+    assert.match(submission.description, /replacement receipts/);
     assert.equal(moneyBase(1234.5), '1,234.50');
     await i18n.changeLanguage('vi');
     assert.equal(getFormatLocale(), 'vi-VN');
+    assert.equal(submission.label, 'Yêu cầu trả và đổi hàng nhà cung cấp');
+    assert.match(submission.description, /nhập hàng đổi/);
     assert.equal(t('common.save'), 'Lưu');
     assert.equal(moneyBase(1234.5), '1.234,50');
     assert.equal(translateText('成品'), 'Thành phẩm');

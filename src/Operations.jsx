@@ -68,11 +68,16 @@ export function OrderActions({ order, onSaved, returnOnly = false }) {
   const { busy, error, run, send } = useOperation();
   const [reason, setReason] = useState(""),
     [quantities, setQuantities] = useState({});
+  const { can } = usePermissions();
   const supplier = order.kind === 'normal' && order.type === 'in';
+  const canReturn = order.kind === 'normal' && can(supplier ? 'supplier_return_submit' : 'corrections');
+  const canReceive = order.return_mode === 'exchange' && !order.replacement_number && can('supplier_return_submit');
+  const canVoid = !returnOnly && can('corrections');
   const [mode, setMode] = useState('return');
   const [date, setDate] = useState(todayKey);
   const [purchaseNumber, setPurchaseNumber] = useState(order.order_number || '');
   const [deliveryNumber, setDeliveryNumber] = useState(order.delivery_number || '');
+  if (!canReturn && !canReceive && !canVoid) return null;
   if (order.status === "void")
     return (
       <div className="info-box">{translate("warehouse.obsolete")}{order.void_reason} · {order.voided_at}
@@ -124,9 +129,9 @@ export function OrderActions({ order, onSaved, returnOnly = false }) {
     });
   return (
     <section className="operation-panel order-correction">
-      {!returnOnly && <h3>{translate("warehouse.document.correction")}</h3>}
-      {order.return_mode === 'exchange' && !order.replacement_number && <AntButton type="primary" disabled={busy} onClick={() => act('exchange-receipt')}>{translate('warehouse.returns.receive')}</AntButton>}
-      {supplier && <div className="form-grid return-fields">
+      {!returnOnly && <h3>{translate(canVoid ? "warehouse.document.correction" : "warehouse.returns.title")}</h3>}
+      {canReceive && <AntButton type="primary" disabled={busy} onClick={() => act('exchange-receipt')}>{translate('warehouse.returns.receive')}</AntButton>}
+      {supplier && canReturn && <div className="form-grid return-fields">
         <Select label={translate('warehouse.returns.mode')} value={mode} onChange={setMode} disabled={busy}>
           <option value="return">{translate('warehouse.returns.return')}</option><option value="exchange">{translate('warehouse.returns.exchange')}</option>
         </Select>
@@ -136,14 +141,14 @@ export function OrderActions({ order, onSaved, returnOnly = false }) {
       </div>}
       {busy && <p><LoadingStatus>{translate("warehouse.processing.document")}</LoadingStatus></p>}
       {order.source_order_id && (order.kind === "return" && order.type === "in" || !order.source_number) && <p>{translate("warehouse.associated.original.order.id")}{order.source_order_id}</p>}
-      <label>{translate("warehouse.reason.for.operation")}<AntInput
+      {(canReturn || canVoid) && <label>{translate("warehouse.reason.for.operation")}<AntInput
           value={reason}
           maxLength={500}
           disabled={busy}
           onChange={(e) => setReason(e.target.value)}
         />
-      </label>
-      {order.kind === "normal" && (
+      </label>}
+      {canReturn && (
         <>
           <p>{translate("warehouse.the.original.order.price.will.be.used.for.returns.leaving.the")}</p>
           <div className="erp-table-wrap erp-table-mobile-stack">
@@ -171,7 +176,7 @@ export function OrderActions({ order, onSaved, returnOnly = false }) {
           >{translate(supplier ? "stockApproval.submit" : "warehouse.confirm.return")}</AntButton>
         </>
       )}
-      {!returnOnly && <AntButton type="default"
+      {canVoid && <AntButton type="default"
         className="btn"
         htmlType="button"
         disabled={busy}

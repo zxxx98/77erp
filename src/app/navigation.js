@@ -5,7 +5,7 @@ import { hasPermission, canViewProduction, canViewStock } from '../../shared/per
 
 export function canNavigate(user, key) {
   switch (key) {
-    case 'supplier_return_view': return canViewStock(user, 'in') || hasPermission(user, 'corrections');
+    case 'supplier_return_view': return canViewStock(user, 'in') || hasPermission(user, 'supplier_return_submit') || hasPermission(user, 'corrections');
     case 'stock_in_view': return canViewStock(user, 'in');
     case 'stock_out_view': return canViewStock(user, 'out');
     case 'production_view': return canViewProduction(user);

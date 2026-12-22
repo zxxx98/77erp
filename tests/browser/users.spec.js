@@ -86,7 +86,7 @@ test('administrator creates accounts, protects the last administrator, resets pa
   } finally { await f.close(); }
 });
 
-test('employee sees shared business data and own templates, opens orders with an actor, and changes password', async ({ page }) => {
+test('employee sees shared business data and own templates, opens orders with an actor, and changes password', async ({ page, request }) => {
   const f = await fixture(page);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -122,15 +122,20 @@ test('employee sees shared business data and own templates, opens orders with an
     await page.getByRole('button', { name: '业务管理', exact: true }).click();
     await page.getByRole('button', { name: '单据模板', exact: true }).click();
     await page.getByRole('button', { name: `使用模板 #${template.id}`, exact: true }).click();
-    await page.getByRole('button', { name: '确认入库', exact: true }).click();
+    await page.getByRole('button', { name: '提交审核', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     const order = f.db.prepare("SELECT * FROM orders WHERE created_by_name='staff'").get();
+    expect(order.status).toBe('pending');
+    await expect(await request.post(f.base + '/api/auth/login', {data:{username:'owner', password:'Strong-password-123'}})).toBeOK();
+    await expect(await request.post(f.base + `/api/orders/${order.id}/approve`, {data:{version:order.version, request_id:'approve-staff-order'}})).toBeOK();
+    await page.reload();
     await page.getByText(order.number, { exact: true }).click();
     await expect(page.getByText('开单人：staff', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '登记收付款', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: '作废单据', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('combobox', { name: '退货／换货' })).toHaveCount(0);
     await page.getByRole('button', { name: '关闭详情', exact: true }).click();
-    await page.getByRole('button', { name: '账户设置', exact: true }).click();
+    await page.locator('.user-profile').click();
     await page.getByLabel('当前密码', { exact: true }).fill('Employee-password-123');
     await page.getByLabel('新密码', { exact: true }).fill('Changed-password-789');
     await page.getByLabel('确认新密码', { exact: true }).fill('different');
@@ -195,6 +200,9 @@ test('administrator configures position modules including AI and changes take ef
     await expect(dialog.getByRole('checkbox', { name: /^AI 助手/ })).not.toBeChecked();
     await expect(dialog.getByRole('checkbox', { checked: true })).toHaveCount(1);
     await expect(dialog.getByRole('checkbox', { name: /^查看基础页面/ })).toBeChecked();
+    await dialog.getByRole('checkbox', { name: /^供应商退换货申请/ }).check();
+    await expect(dialog.getByRole('checkbox', { name: /^供应商退换货审核/ })).not.toBeChecked();
+    await expect(dialog.getByRole('checkbox', { name: /^单据纠正/ })).not.toBeChecked();
     await dialog.getByRole('checkbox', { name: /^物料管理/ }).check();
     await dialog.getByRole('button', { name: '保存岗位', exact: true }).click();
     await expect(dialog).toHaveCount(0);
@@ -207,6 +215,8 @@ test('administrator configures position modules including AI and changes take ef
 
     await positionRow.getByRole('button', { name: '编辑', exact: true }).click();
     dialog = page.getByRole('dialog', { name: '编辑岗位：只读员工', exact: true });
+    await expect(dialog.getByRole('checkbox', { name: /^供应商退换货申请/ })).toBeChecked();
+    await dialog.getByRole('checkbox', { name: /^供应商退换货申请/ }).uncheck();
     await dialog.getByRole('checkbox', { name: /^物料管理/ }).uncheck();
     for (const name of ['入库', '业务资料管理', '库存盘点', '财务管理', '数据导入导出'])
       await dialog.getByRole('checkbox', { name: new RegExp('^' + name) }).check();
@@ -229,7 +239,7 @@ test('administrator configures position modules including AI and changes take ef
     await expect(employeePage.getByRole('button', { name: '扫码入库', exact: true })).toBeVisible();
     await expect(employeePage.getByRole('button', { name: '扫码出库', exact: true })).toBeHidden();
     await expect(employeePage.getByRole('button', { name: '管理出入库二维码', exact: true })).toBeVisible();
-    await employeePage.getByRole('button', { name: '账户设置', exact: true }).click();
+    await employeePage.locator('.user-profile').click();
     await expect(employeePage.getByRole('button', { name: '确认修改密码', exact: true })).toBeVisible();
     expect(errors).toEqual([]);
   } finally { await context.close(); await f.close(); }

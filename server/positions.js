@@ -231,17 +231,27 @@ export function migrateBasicView(db) {
   } catch (error) { db.exec('ROLLBACK'); throw error; }
 }
 
-// Preserve existing approval grants once; subsequent position edits remain independent.
+// Preserve existing grants once. Later position edits must remain independent.
 export function migrateSupplierReturnApproval(db) {
+  splitPositionPermission(db, 'supplier_return_approval_v1', 'stock_approve', 'supplier_return_approve');
+}
+
+export function migrateSupplierReturnSubmission(db) {
+  splitPositionPermission(db, 'supplier_return_submission_v1', 'corrections', 'supplier_return_submit');
+}
+
+function splitPositionPermission(db, key, previous, added) {
   db.exec('BEGIN IMMEDIATE');
   try {
-    const key = 'supplier_return_approval_v1';
     if (!db.prepare('SELECT 1 FROM app_metadata WHERE key=?').get(key)) {
       const update = db.prepare('UPDATE positions SET permissions=?,version=version+1 WHERE id=?');
-      for (const row of db.prepare('SELECT id,permissions FROM positions').all()) {
+      const bumpUsers = db.prepare(`UPDATE users SET permissions_version=permissions_version+1
+        WHERE id IN (SELECT user_id FROM user_positions WHERE position_id=?) AND role='employee'`);
+      for (const row of db.prepare("SELECT id,permissions FROM positions WHERE access_mode='standard' AND legacy_permissions=0").all()) {
         const permissions = JSON.parse(row.permissions);
-        if (permissions.includes('stock_approve') && !permissions.includes('supplier_return_approve'))
-          update.run(JSON.stringify([...permissions, 'supplier_return_approve']), row.id);
+        if (!permissions.includes(previous) || permissions.includes(added)) continue;
+        update.run(JSON.stringify(normalizePermissions([...permissions, added])), row.id);
+        bumpUsers.run(row.id);
       }
       db.prepare('INSERT INTO app_metadata(key,value) VALUES(?,?)').run(key, '1');
     }

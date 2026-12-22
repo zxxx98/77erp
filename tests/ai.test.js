@@ -1827,6 +1827,8 @@ test('order search identifies supplier exchanges and their posted replacement re
   f.use('search_orders', {warehouse_id:1});
   assert.equal((await f.chat(f.admin)).status, 200);
   const orders = JSON.parse(f.calls.at(-1).body.messages.filter(m => m.role === 'tool').at(-1).content);
+  const prompt = f.calls.at(-1).body.messages.find(message => message.role === 'system').content;
+  assert.match(prompt, /supplier_return_submit.*corrections.*supplier_return_approve/);
   const row = orders.find(o => o.id === exchange.id);
   assert.deepEqual([row.return_mode,row.return_date,row.source_number,row.replacement_number], ['exchange','2026-08-20',source.number,receipt.number]);
   assert.equal(orders.find(o => o.id === receipt.id).return_mode,'replacement');

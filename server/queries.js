@@ -179,7 +179,7 @@ export function installQueries(app, db) {
         COALESCE(SUM(o.status='active'),0) AS active_count,
         COALESCE(SUM(CASE WHEN o.status='active' THEN (SELECT SUM(i.quantity) FROM order_items i WHERE i.order_id=o.id) ELSE 0 END),0) AS quantity
         FROM orders o WHERE ${where}`).get(...params);
-      const counts = db.prepare(`SELECT COUNT(*) AS all_count,
+      const counts = req.supplierReturnOnly ? undefined : db.prepare(`SELECT COUNT(*) AS all_count,
         SUM((kind IN ('normal','internal') AND type='in') OR (kind='return' AND type='out')) AS in_count,
         SUM((kind IN ('normal','internal') AND type='out') OR (kind='return' AND type='in')) AS out_count,
         SUM(kind='transfer') AS transfer_count, SUM(kind='internal') AS internal_count FROM orders WHERE warehouse_id=?`).get(req.warehouse.id);
@@ -197,6 +197,9 @@ export function installQueries(app, db) {
       if (!/^\d+$/.test(raw)) return next();
       const order = db.prepare(`SELECT o.*, ${returnLinks} FROM orders o WHERE o.id=? AND o.warehouse_id=?`).get(Number(raw), req.warehouse.id);
       if (!order) return res.status(404).json({ error: '单据不存在。' });
+      if (req.supplierReturnOnly && !(order.kind === 'return' && order.type === 'out' ||
+          order.kind === 'normal' && order.type === 'in' && (order.return_mode === 'replacement' || order.status === 'active' && order.stock_applied)))
+        return res.status(403).json({ error: '没有此操作的权限，请联系管理员。' });
       const returned = new Map(
         db
           .prepare(`SELECT i.product_id,i.source_item_id,SUM(i.quantity) AS quantity FROM order_items i JOIN orders o ON o.id=i.order_id

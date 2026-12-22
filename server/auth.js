@@ -4,7 +4,7 @@ import { isSupportedLanguage } from './i18n.js';
 
 import { permissionKeys, hasPermission, canManage, usesProductionWorkspace } from '../shared/permissions.js';
 import { queueNotification } from './notifications.js';
-import { migratePositions, migrateBasicView, positionAuthorization, requirePositions, assignPositions, migrateUserPositions, migrateSupplierReturnApproval, installPositions, recordPositionChange } from './positions.js';
+import { migratePositions, migrateBasicView, positionAuthorization, requirePositions, assignPositions, migrateUserPositions, migrateSupplierReturnApproval, migrateSupplierReturnSubmission, installPositions, recordPositionChange } from './positions.js';
 import { migrateProductionGroups, installProductionGroups, requireProductionGroup } from './production-groups.js';
 
 const deriveKey = promisify(scrypt);
@@ -58,6 +58,7 @@ export function installAuth(app, db, { publicOrigins = [] } = {}) {
   migrateBasicView(db);
   migrateUserPositions(db);
   migrateSupplierReturnApproval(db);
+  migrateSupplierReturnSubmission(db);
   // installAuth runs after the business migrations, so orders and templates already exist here.
   for (const table of ['orders', 'templates']) {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all();
@@ -289,10 +290,18 @@ export function installAuth(app, db, { publicOrigins = [] } = {}) {
     if ((read && (path === '/ai/conversations' || /^\/ai\/conversations\/[0-9a-f-]+$/.test(path)) ||
          post && ['/ai/chat', '/ai/confirm'].includes(path)) && hasPermission(req.user, 'ai')) return next();
     if (post && /^\/orders\/\d+\/(approve|reject|cancel)$/.test(path)) {
-      const allowed = /\/cancel$/.test(path) ? ['purchase','sale','corrections'].some(key => hasPermission(req.user,key)) : ['stock_approve','supplier_return_approve'].some(key => hasPermission(req.user,key));
+      const allowed = /\/cancel$/.test(path) ? ['purchase','sale','supplier_return_submit'].some(key => hasPermission(req.user,key)) : ['stock_approve','supplier_return_approve'].some(key => hasPermission(req.user,key));
       return allowed ? next() : res.status(403).json({error:'需要相应开单或出入库审核权限。'});
     }
-    if (read && (path === '/orders' || /^\/orders\/\d+$/.test(path)) && ['stock_approve','supplier_return_approve','purchase','sale','corrections'].some(key => hasPermission(req.user,key))) return next();
+    if (read && (path === '/orders' || /^\/orders\/\d+$/.test(path))) {
+      if (['basic_view','stock_approve','supplier_return_approve','purchase','sale','corrections'].some(key => hasPermission(req.user,key))) return next();
+      // An applicant without general order access only needs the picker, returns and linked details.
+      if (hasPermission(req.user, 'supplier_return_submit') &&
+          (path !== '/orders' || req.query.returnable === '1' || (req.query.kind === 'return' && req.query.type === 'out'))) {
+        req.supplierReturnOnly = true;
+        return next();
+      }
+    }
     const legacyAllowed = (read && (
       ['/workspace','/data','/style','/warehouses','/categories','/contacts','/templates','/orders/export','/products','/orders','/dashboard'].includes(path) ||
       /^\/products\/barcode\/[^/]+$/.test(path) || /^\/products\/\d+$/.test(path) ||
@@ -320,7 +329,13 @@ export function installAuth(app, db, { publicOrigins = [] } = {}) {
           (req.method === 'DELETE' && /^\/products\/\d+$/.test(path)) ||
           (['POST','PUT'].includes(req.method) && /^\/categories(?:\/\d+(?:\/delete)?)?$/.test(path))) permission = 'products';
       if (post && path === '/orders') permission = req.body?.type === 'in' ? 'purchase' : req.body?.type === 'out' ? 'sale' : null;
-      if (post && /^\/orders\/\d+\/(void|returns|exchange-receipt)$/.test(path)) permission = 'corrections';
+      if (post && /^\/orders\/\d+\/void$/.test(path)) permission = 'corrections';
+      if (post && /^\/orders\/\d+\/exchange-receipt$/.test(path)) permission = 'supplier_return_submit';
+      if (post && /^\/orders\/\d+\/returns$/.test(path)) {
+        // Both directions share a route. Only the stored source determines the required permission.
+        const source = db.prepare('SELECT type FROM orders WHERE id=?').get(path.split('/')[2]);
+        permission = source?.type === 'in' ? 'supplier_return_submit' : source?.type === 'out' ? 'corrections' : null;
+      }
       if ((read && path === '/transfers') ||
           (post && (path === '/transfers' || /^\/transfers\/[0-9a-f-]{36}\/void$/.test(path)))) permission = 'transfer';
       if ((read || post) && path === '/stocktakes') permission = 'stocktake';

@@ -37,7 +37,8 @@ const probes = {
   ],
   purchase: [['POST', '/orders', { type: 'in' }]],
   sale: [['POST', '/orders', { type: 'out' }]],
-  corrections: [['POST', '/orders/1/void', {}], ['POST', '/orders/1/returns', {}]],
+  corrections: [['POST', '/orders/1/void', {}], ['POST', '/orders/2/returns', {}]],
+  supplier_return_submit: [['POST', '/orders/1/returns', {}], ['POST', '/orders/1/exchange-receipt', {}]],
   stocktake: [['POST', '/stock/reduce', {}], ['POST', '/stock/increase', {}], ['GET', '/stocktakes'], ['POST', '/stocktakes', {}],
     ['GET', '/stocktakes/multi/products?q=物料'], ['POST', '/stocktakes/multi/compare', {}]],
   business: [['POST', '/contacts', {}], ['POST', '/contacts/1/delete', {}], ['POST', '/templates', {}], ['POST', '/templates/1/delete', {}],
@@ -71,7 +72,7 @@ test('new employees are read-only, keep password access, and only admins can con
   assert.equal((await f.request(f.cookie, '/data')).status, 401);
 });
 
-test('the eight modules are independent; full business access never grants system, user, backup or reset access', async t => {
+test('business permissions are independent; full business access never grants system, user, backup or reset access', async t => {
   const f = await fixture(t);
   for (const key of permissionKeys) {
     await f.set([key]);

@@ -45,7 +45,7 @@ export function SupplierReturns({ data, onNew, showDetail }) {
   useLocale();
   return <>
     <PageHeading title={t('warehouse.returns.title')}>
-      <Button permission="corrections" icon={Plus} kind="primary" onClick={onNew}>{t('warehouse.returns.new')}</Button>
+      <Button permission="supplier_return_submit" icon={Plus} kind="primary" onClick={onNew}>{t('warehouse.returns.new')}</Button>
     </PageHeading>
     <ReturnTable data={data} onSelect={showDetail} />
   </>;

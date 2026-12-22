@@ -150,9 +150,49 @@ test('legacy and row-linked returns share one quantity limit and cannot select t
   assert.equal((await f.request(f.admin,'/backup/preview',{backup})).status,400);
 });
 
+test('supplier submission is independent of corrections and restricted to supplier documents', async t => {
+  const f = await fixture(t);
+  const applicant = await f.employee('applicant', ['supplier_return_submit']);
+  const correction = await f.employee('correction', ['corrections']);
+  const purchase = await f.submit('in'), sale = await f.submit('out');
+  for (const order of [purchase, sale])
+    assert.equal((await f.command(f.admin, `/orders/${order.id}/approve`, {version:1})).status, 200);
+
+  const read = path => f.request(applicant.cookie, path);
+  const sources = (await read('/orders?returnable=1')).data;
+  assert.deepEqual(sources.orders.map(order => order.id), [purchase.id]);
+  assert.equal(sources.counts, undefined);
+  assert.equal((await read(`/orders/${purchase.id}`)).data.order.items[0].cost_cents, undefined);
+  for (const path of ['/orders', '/orders?kind=return&type=in', `/orders/${sale.id}`])
+    assert.equal((await read(path)).status, 403);
+
+  const body = {reason:'退货', items:[{product_id:f.product.id, quantity:1}]};
+  const submit = (user, source, fields) => f.command(user.cookie, `/orders/${source.id}/returns`, {...body, ...fields});
+  assert.equal((await submit(applicant, sale, {type:'in'})).status, 403);
+  assert.equal((await submit(correction, purchase, {type:'out'})).status, 403);
+  assert.equal((await f.command(applicant.cookie, `/orders/${purchase.id}/void`, body)).status, 403);
+  const salesReturn = await submit(correction, sale);
+  assert.equal(salesReturn.status, 200);
+  assert.equal((await f.command(correction.cookie, `/orders/${salesReturn.data.id}/void`, body)).status, 200);
+
+  const exchange = (await submit(applicant, purchase, {return_mode:'exchange'})).data;
+  assert.deepEqual((await read('/orders?kind=return&type=out')).data.orders.map(order => order.id), [exchange.id]);
+  assert.equal((await f.command(f.admin, `/orders/${exchange.id}/approve`, {version:1})).status, 200);
+  const receiptPath = `/orders/${exchange.id}/exchange-receipt`;
+  assert.equal((await f.command(correction.cookie, receiptPath, {})).status, 403);
+  const receipt = (await f.command(applicant.cookie, receiptPath, {})).data;
+  assert.equal((await read(`/orders/${receipt.id}`)).data.order.status, 'pending');
+  const cancel = user => f.command(user.cookie, `/orders/${receipt.id}/cancel`, {reason:'撤回', version:1});
+  assert.equal((await cancel({cookie:f.admin})).status, 403);
+  await grantPosition(f.db, (path, data, method) => f.request(f.admin, path, data, method), applicant.id, ['corrections', 'purchase']);
+  assert.equal((await cancel(applicant)).status, 403);
+  await grantPosition(f.db, (path, data, method) => f.request(f.admin, path, data, method), applicant.id, ['supplier_return_submit']);
+  assert.equal((await cancel(applicant)).status, 200);
+});
+
 test('supplier returns, exchanges and replacement receipts have independent approval permission', async t => {
   const f = await fixture(t);
-  const writer = await f.employee('returnwriter', ['corrections']);
+  const writer = await f.employee('returnwriter', ['supplier_return_submit']);
   const reviewer = await f.employee('returnreviewer', ['supplier_return_approve']);
   const stockReviewer = await f.employee('stockreviewer', ['stock_approve']);
   const request = (id, action, body) => f.command(writer.cookie, `/orders/${id}/${action}`, body);
@@ -220,4 +260,26 @@ test('existing stock approval positions migrate once and later grants remain ind
   f.db.prepare('UPDATE positions SET permissions=? WHERE id=?').run(JSON.stringify(['stock_approve']),id);
   migrateSupplierReturnApproval(f.db);
   assert.deepEqual(read(),['stock_approve']);
+});
+
+test('existing correction positions retain supplier submission once and respect later revocation', async t => {
+  const f = await fixture(t);
+  const employee = await f.employee('migrationapplicant', ['corrections']);
+  const status = async () => (await f.request(employee.cookie, '/auth/status')).data;
+  const before = await status();
+  const { migrateSupplierReturnSubmission } = await import('../server/positions.js');
+  f.db.prepare("DELETE FROM app_metadata WHERE key='supplier_return_submission_v1'").run();
+  migrateSupplierReturnSubmission(f.db);
+  const after = await status();
+  assert.deepEqual(after.permissions, ['supplier_return_submit', 'corrections']);
+  assert.equal(after.permissions_version, before.permissions_version + 1);
+  const positions = (await f.request(f.admin, '/positions')).data;
+  const position = positions.find(row => row.id === before.position_id);
+  assert.equal(position.version, 2);
+  assert.ok(positions.every(row => row.id === position.id || !row.permissions.includes('supplier_return_submit')));
+  const update = await f.request(f.admin, `/positions/${position.id}`,
+    {name:position.name, permissions:['corrections'], version:position.version}, 'PUT');
+  assert.equal(update.status, 200);
+  migrateSupplierReturnSubmission(f.db);
+  assert.deepEqual((await status()).permissions, ['corrections']);
 });

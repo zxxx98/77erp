@@ -209,9 +209,14 @@ test('a fully returned fractional sale displays its zero-cent tail instead of re
     const product = await (await page.request.post(f.base + '/api/products', { data: {
       name: '尾差物料', barcode: 'TAIL-001', category: '日用', unit: '件', cost: 0.01, price: 0.01, threshold: 0,
     } })).json();
-    for (const type of ['in', 'out']) await page.request.post(f.base + '/api/orders', { data: {
-      type, partner: type === 'in' ? '供应商' : '客户', items: [{ product_id: product.id, quantity: 1, price: 0.01 }],
-    } });
+    for (const type of ['in', 'out']) {
+      const order = await (await page.request.post(f.base + '/api/orders', { data: {
+        type, partner: type === 'in' ? '供应商' : '客户', items: [{ product_id: product.id, quantity: 1, price: 0.01 }],
+      } })).json();
+      await expect(await page.request.post(`${f.base}/api/orders/${order.id}/approve`, {
+        data: {version:order.version, request_id:`approve-tail-${type}`},
+      })).toBeOK();
+    }
     const sale = f.db.prepare("SELECT * FROM orders WHERE type='out'").get();
     let tail;
     for (let n = 0; n < 2; n++) tail = await (await page.request.post(`${f.base}/api/orders/${sale.id}/returns`, {

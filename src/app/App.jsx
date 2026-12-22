@@ -623,7 +623,7 @@ function StandardApp({ admin, onLogout }) {
       </>}
       {mobileDevice && modal?.kind === 'warehousePicker' && <WarehousePicker data={data} switchWarehouse={switchWarehouse} onClose={() => setModal(null)} Modal={Modal} />}
       {mobileDevice && modal?.kind === 'drafts' && <DraftList data={data} userId={user.id} Modal={Modal} onClose={() => setModal(null)} onOpen={draft => setModal({ kind: 'order', type: draft.type, draft })} />}
-      {modal?.kind === 'supplierReturn' && can('corrections') && <SupplierReturnForm key={data.warehouse_id} data={data} onClose={() => setModal(null)} onSaved={saved} />}
+      {modal?.kind === 'supplierReturn' && can('supplier_return_submit') && <SupplierReturnForm key={data.warehouse_id} data={data} onClose={() => setModal(null)} onSaved={saved} />}
       {modal?.kind === 'categories' && manage('products') && <CategoryManager categories={data.categories || []} onChanged={reload} onClose={() => setModal(null)} />}
       {can('products') && modal?.kind === "product" && (
         <ProductForm

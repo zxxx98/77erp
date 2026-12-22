@@ -1,5 +1,7 @@
 export default {
   'stockApproval.permission': ['出入库审核','Stock approval','Duyệt nhập xuất kho'],
+  'stockApproval.supplierSubmitPermission': ['供应商退换货申请','Supplier return and exchange requests','Yêu cầu trả và đổi hàng nhà cung cấp'],
+  'stockApproval.supplierSubmitDescription': ['提交供应商退货、换货及补收申请，撤回本人待审核的申请','Submit supplier returns, exchanges and replacement receipts for approval and withdraw your own pending requests','Trình duyệt yêu cầu trả hàng, đổi hàng với nhà cung cấp và nhập hàng đổi. Rút yêu cầu của mình khi còn chờ duyệt.'],
   'stockApproval.supplierPermission': ['供应商退换货审核','Supplier return and exchange approval','Duyệt trả và đổi hàng nhà cung cấp'],
   'stockApproval.supplierPermissionDescription': ['审核供应商退换货出库及换货补收入库','Approve supplier return and exchange stock-outs and replacement receipts','Duyệt xuất trả hoặc đổi hàng nhà cung cấp và nhập hàng đổi'],
   'stockApproval.permissionDescription': ['审核普通出入库、生产领补退料及成品入库','Approve stock documents, production material movements and finished goods receipts','Duyệt nhập xuất kho, cấp và trả vật tư sản xuất, nhập thành phẩm'],
