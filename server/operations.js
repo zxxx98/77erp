@@ -1,3 +1,4 @@
+import { createResponseStorage, readResponse, storeResponse } from './operation-responses.js';
 import { orderApprovalDefaults, validateDeliveryFields, returnAllocation } from './orders.js';
 import { nextDailyDocumentNumber } from './document-numbers.js';
 import { validateExactQuantityBackup } from './exact-quantity.js';
@@ -46,14 +47,22 @@ export function operationRequest(db, req, optional = false) {
   const fingerprint = hash([req.user.id, req.warehouse.id, req.method, req.path, req.body]);
   const previous = db.prepare('SELECT * FROM operation_requests WHERE id=?').get(id);
   if (previous && previous.fingerprint !== fingerprint) fail('操作标识重复，请刷新后重试。');
-  return { id, fingerprint, previous: previous ? JSON.parse(previous.response) : null };
+  if (!previous) return { id, fingerprint, previous: null };
+  try {
+    const result = JSON.parse(readResponse(db, previous.response));
+    if (result) return { id, fingerprint, previous: result };
+  } catch {
+    // A damaged receipt must never let the original operation execute again.
+  }
+  fail('操作已提交，但无法读取原结果。请联系管理员核对，勿重复提交。');
 }
 export function saveOperationRequest(db, request, result) {
   if (request) db.prepare('INSERT INTO operation_requests VALUES (?,?,?)')
-    .run(request.id, request.fingerprint, JSON.stringify(result));
+    .run(request.id, request.fingerprint, storeResponse(db, JSON.stringify(result)));
 }
 
 export function migrateOperations(db) {
+  createResponseStorage(db);
   const columns = new Set(
     db
       .prepare("PRAGMA table_info(orders)")
@@ -998,7 +1007,7 @@ export function installOperations(app, db, { productValues, generateBarcode, cat
         clearProcessRoutes(db);
         db.exec("UPDATE ai_conversations SET auth_context=''; UPDATE ai_actions SET expires_at=0 WHERE result IS NULL;");
         db.exec(
-          "PRAGMA defer_foreign_keys=ON; DELETE FROM payments; DELETE FROM templates; DELETE FROM stock_adjustments; DELETE FROM product_changes; DELETE FROM order_items; DELETE FROM orders; DELETE FROM products; DELETE FROM categories; DELETE FROM contacts; DELETE FROM warehouses; DELETE FROM operation_requests;",
+          "PRAGMA defer_foreign_keys=ON; DELETE FROM payments; DELETE FROM templates; DELETE FROM stock_adjustments; DELETE FROM product_changes; DELETE FROM order_items; DELETE FROM orders; DELETE FROM products; DELETE FROM categories; DELETE FROM contacts; DELETE FROM warehouses; DELETE FROM operation_requests; DELETE FROM operation_response_chunks;",
         );
         for (const table of tables) {
           const fields = columns[table];

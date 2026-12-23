@@ -771,7 +771,7 @@ export function createApp(dbPath = resolve(root, "data/77erp.sqlite"), options =
       clearBom(db);
       clearProcessRoutes(db);
       db.exec("UPDATE ai_conversations SET auth_context=''; UPDATE ai_actions SET expires_at=0 WHERE result IS NULL;");
-      db.exec("PRAGMA defer_foreign_keys=ON; DELETE FROM payments; DELETE FROM templates; DELETE FROM stock_adjustments; DELETE FROM product_changes; DELETE FROM order_items; DELETE FROM orders; DELETE FROM products; DELETE FROM categories; DELETE FROM contacts; DELETE FROM operation_requests;");
+      db.exec("PRAGMA defer_foreign_keys=ON; DELETE FROM payments; DELETE FROM templates; DELETE FROM stock_adjustments; DELETE FROM product_changes; DELETE FROM order_items; DELETE FROM orders; DELETE FROM products; DELETE FROM categories; DELETE FROM contacts; DELETE FROM operation_requests; DELETE FROM operation_response_chunks;");
       queueNotification(db, req, 'admin_action', counts, { global: true });
       db.exec("COMMIT");
       res.json({ ok: true });

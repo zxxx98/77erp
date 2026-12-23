@@ -2,7 +2,8 @@ import { readonlyPositionId } from './helpers/positions.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { createApp } from '../server/app.js';
 import { installR2Backup, nextBackup, pruneR2Backups } from '../server/r2-backup.js';
 
@@ -44,12 +45,17 @@ test('settings enforce authorization, validation, versioning and secret redactio
   assert.ok(!JSON.stringify((await f.request('/backup')).data).includes('test-secret'));
 });
 test('online snapshot restores SQLite, prevents overlapping runs and cleans temporary files', async t => {
-  let release, entered, path; const gate = new Promise(r => { release = r; });
+  let release, entered, path, uploadedBytes; const gate = new Promise(r => { release = r; });
   const started = new Promise(r => { entered = r; });
   const f = await fixture(t, { r2Upload: async (_c, file, key) => {
     path = file;
-    assert.match(key, /^77erp\/.*\.sqlite$/);
-    const copy = new DatabaseSync(file);
+    assert.match(key, /^77erp\/.*\.sqlite\.gz$/);
+    const uploaded = readFileSync(file);
+    uploadedBytes = uploaded.length;
+    const restored = gunzipSync(uploaded);
+    assert.ok(uploadedBytes < restored.length);
+    writeFileSync(file + '.restored', restored);
+    const copy = new DatabaseSync(file + '.restored');
     assert.equal(copy.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
     assert.equal(copy.prepare('SELECT username FROM users WHERE id=1').get().username, 'admin');
     copy.close(); entered(); await gate;
@@ -60,7 +66,7 @@ test('online snapshot restores SQLite, prevents overlapping runs and cleans temp
   assert.equal((await f.request('/settings/r2-backup/run', 'POST', { version: c.version })).status, 409);
   release();
   const result = await pending;
-  assert.equal(result.status, 200); assert.equal(result.data.status, 'success'); assert.ok(result.data.bytes > 0);
+  assert.equal(result.status, 200); assert.equal(result.data.status, 'success'); assert.equal(result.data.bytes, uploadedBytes);
   assert.equal(existsSync(path), false);
   assert.equal(f.db.prepare("SELECT name FROM sqlite_master WHERE name='r2_backup_runs'").get(), undefined);
   assert.equal(f.db.prepare("SELECT COUNT(*) AS n FROM notification_deliveries WHERE event='database_backup'").get().n, 0);
@@ -114,12 +120,13 @@ const backupObject = (index, prefix = '77erp/') => ({
 });
 test('R2 retention paginates, keeps ten latest backups and ignores other files and subdirectories', async () => {
   const objects = Array.from({ length: 1015 }, (_, i) => backupObject(i));
+  for (const object of objects.slice(-6)) object.Key += '.gz';
   const deleted = [], lists = [];
   const client = { async send(command) {
     const input = command.input;
     if (command.constructor.name === 'ListObjectsV2Command') {
       lists.push(input);
-      return input.ContinuationToken ? { Contents: [...objects.slice(1000), backupObject(9999, '77erp/sub/'), backupObject(9999, 'other/'), { Key: '77erp/manual.sqlite' }] }
+      return input.ContinuationToken ? { Contents: [...objects.slice(1000), backupObject(9999, '77erp/sub/'), backupObject(9999, 'other/'), { Key: '77erp/manual.sqlite' }, { Key: '77erp/manual.sqlite.gz' }, { Key: backupObject(0).Key + '.gz.bak' }] }
         : { Contents: objects.slice(0, 1000), IsTruncated: true, NextContinuationToken: 'page-2' };
     }
     deleted.push(input.Delete.Objects.map(o => o.Key)); return {};

@@ -9,6 +9,7 @@ import { join } from "node:path";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createApp } from "../server/app.js";
+import { saveOperationRequest } from "../server/operations.js";
 import { parseCSV, rowsToProducts, importTemplate } from "../src/data-files.js";
 
 async function fixture(t) {
@@ -372,7 +373,13 @@ test("backup round trip restores business data without replacing credentials or 
   );
   const admin = f.db.prepare("SELECT * FROM users").get();
   f.db.prepare("UPDATE settings SET business_name='保留设置'").run();
+  const chunkCount = () => f.db.prepare("SELECT count(*) n FROM operation_response_chunks").get().n;
+  const saveLargeResult = () => saveOperationRequest(f.db, { id: randomUUID(), fingerprint: 'test' }, backup);
+  saveLargeResult();
+  assert.ok(chunkCount() > 0);
   await f.request("/settings/reset", { confirmation: "RESET_BUSINESS_DATA" });
+  assert.equal(chunkCount(), 0);
+  saveLargeResult();
   const preview = (await f.request("/backup/preview", { backup })).data;
   const body = {
     request_id: randomUUID(),
@@ -381,6 +388,7 @@ test("backup round trip restores business data without replacing credentials or 
     confirmation: "RESTORE_BUSINESS_DATA",
   };
   assert.equal((await f.request("/backup/restore", body)).status, 200);
+  assert.equal(chunkCount(), 0);
   assert.equal((await f.request("/backup/restore", body)).status, 200);
   assert.equal(f.stock(id), 9);
   assert.deepEqual(f.db.prepare("SELECT * FROM users").get(), admin);

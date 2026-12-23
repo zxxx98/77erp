@@ -17,6 +17,7 @@ for (const mobile of [false, true]) test(`${mobile ? 'mobile' : 'desktop'} R2 ba
     };
     await open();
     const region = page.getByRole('region', { name: 'R2 自动备份' });
+    await expect(region.getByText(/解压 .sqlite.gz/)).toBeVisible();
     await region.getByLabel('Cloudflare Account ID').fill('a'.repeat(32));
     await region.getByLabel('R2 存储桶', { exact: true }).fill('erp-backups');
     await region.getByLabel('R2 Access Key ID', { exact: true }).fill('browser-access');

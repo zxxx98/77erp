@@ -1,5 +1,10 @@
 // System, account, authentication and AI interface text.
 export default {
+  "system.request.result.unavailable": [
+    "操作已提交，但无法读取原结果。请联系管理员核对，勿重复提交。",
+    "The operation was submitted, but its original result could not be read. Ask an administrator to check it. Do not submit it again.",
+    "Thao tác đã được gửi nhưng không thể đọc kết quả ban đầu. Vui lòng liên hệ quản trị viên để kiểm tra và không gửi lại."
+  ],
   "system.ai.products.preview": ["修改物料预览", "Material update preview", "Xem trước cập nhật vật tư"],
   "system.ai.products.updated": ["，已修改 {{count}} 种物料", ", updated {{count}} materials", ", đã cập nhật {{count}} vật tư"],
   "system.ai.products.review": ["请核对各项属性的修改前后值。", "Review the before and after values for each property.", "Kiểm tra giá trị trước và sau của từng thuộc tính."],
@@ -1996,9 +2001,9 @@ export default {
     "Sao lưu tự động Cloudflare R2"
   ],
   "system.full.sqlite.online.backup.including.all.repositories.accounts.and.system.credentials": [
-    "完整 SQLite 在线备份，包含所有仓库、账号和系统凭据。请使用私有存储桶；图片文件仍需在图床保留。",
-    "Full SQLite online backup including all warehouses, accounts, and system credentials. Use a private bucket; images remain on the image host.",
-    "Sao lưu trực tuyến SQLite đầy đủ gồm tất cả kho, tài khoản và thông tin xác thực hệ thống. Hãy dùng bucket riêng tư; ảnh vẫn cần lưu trên dịch vụ lưu ảnh."
+    "完整 SQLite 备份包含所有仓库、账号和系统凭据。请使用私有存储桶，另行保留图床文件。恢复前请先解压 .sqlite.gz 文件。",
+    "Full SQLite backups include all warehouses, accounts and system credentials. Use a private bucket and keep images on the image host. Decompress .sqlite.gz files before restoring.",
+    "Bản sao lưu SQLite đầy đủ bao gồm tất cả kho, tài khoản và thông tin xác thực hệ thống. Hãy dùng bucket riêng tư và giữ ảnh trên dịch vụ lưu trữ ảnh. Giải nén tệp .sqlite.gz trước khi khôi phục."
   ],
   "system.enable.scheduled.backup": [
     "启用定时备份",
