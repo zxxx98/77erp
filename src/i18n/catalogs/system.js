@@ -1,5 +1,8 @@
 // System, account, authentication and AI interface text.
+import { validationMessages } from '../../../shared/error-translations.js';
+
 export default {
+  'system.request.result.expired': validationMessages.OPERATION_RESPONSE_EXPIRED,
   "system.request.result.unavailable": [
     "操作已提交，但无法读取原结果。请联系管理员核对，勿重复提交。",
     "The operation was submitted, but its original result could not be read. Ask an administrator to check it. Do not submit it again.",

@@ -1,3 +1,4 @@
+import { pruneOperationResponses } from './operation-responses.js';
 import { backup } from 'node:sqlite';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { createReadStream, createWriteStream } from 'node:fs';
@@ -129,6 +130,7 @@ export function installR2Backup(app, db, { r2Upload = uploadR2 } = {}) {
       try {
         directory = await mkdtemp(join(tmpdir(), '77erp-backup-'));
         const path = join(directory, 'database.sqlite');
+        pruneOperationResponses(db);
         await backup(db, path);
         const compressed = path + '.gz';
         await pipeline(createReadStream(path), createGzip(), createWriteStream(compressed));

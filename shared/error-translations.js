@@ -4,6 +4,11 @@ import { createValidationTranslator } from './error-translation-runtime.js';
 // System validation text only; never include stored business values in this catalog.
 export const validationMessages = {
   ...postProcessingMessages,
+  OPERATION_RESPONSE_EXPIRED: [
+    '该操作已提交，原结果已过期。请刷新查看最新数据，勿重复提交。',
+    'This operation was already submitted. Its saved result has expired. Refresh to see the latest data. Do not submit it again.',
+    'Thao tác này đã được gửi. Kết quả đã lưu đã hết hạn. Hãy tải lại để xem dữ liệu mới nhất và không gửi lại.'
+  ],
   SUPPLIER_EXCHANGE_SOURCE: ['换货仅适用于采购入库单。', 'Select a purchase stock-in note for the exchange.', 'Chọn phiếu nhập mua hàng để đổi hàng.'],
   SUPPLIER_RETURN_DATE: ['请填写有效的退货日期。', 'Enter a valid return date.', 'Nhập ngày trả hàng hợp lệ.'],
   SUPPLIER_EXCHANGE_PENDING: ['请核对换货单状态，只有待收货的换货单可以收货。', 'Only an exchange awaiting replacements can be received.', 'Chỉ có thể nhập hàng đổi cho phiếu đang chờ nhận.'],

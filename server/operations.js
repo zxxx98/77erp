@@ -1,4 +1,4 @@
-import { createResponseStorage, readResponse, storeResponse } from './operation-responses.js';
+import { createResponseStorage, readResponse, responseLifetime, storeResponse } from './operation-responses.js';
 import { orderApprovalDefaults, validateDeliveryFields, returnAllocation } from './orders.js';
 import { nextDailyDocumentNumber } from './document-numbers.js';
 import { validateExactQuantityBackup } from './exact-quantity.js';
@@ -48,6 +48,10 @@ export function operationRequest(db, req, optional = false) {
   const previous = db.prepare('SELECT * FROM operation_requests WHERE id=?').get(id);
   if (previous && previous.fingerprint !== fingerprint) fail('操作标识重复，请刷新后重试。');
   if (!previous) return { id, fingerprint, previous: null };
+  if (previous.response === '' || previous.response_expires_at <= Date.now()) {
+    throw Object.assign(new Error('该操作已提交，原结果已过期。请刷新查看最新数据，勿重复提交。'),
+      { status: 409, code: 'OPERATION_RESPONSE_EXPIRED' });
+  }
   try {
     const result = JSON.parse(readResponse(db, previous.response));
     if (result) return { id, fingerprint, previous: result };
@@ -57,8 +61,8 @@ export function operationRequest(db, req, optional = false) {
   fail('操作已提交，但无法读取原结果。请联系管理员核对，勿重复提交。');
 }
 export function saveOperationRequest(db, request, result) {
-  if (request) db.prepare('INSERT INTO operation_requests VALUES (?,?,?)')
-    .run(request.id, request.fingerprint, storeResponse(db, JSON.stringify(result)));
+  if (request) db.prepare('INSERT INTO operation_requests(id,fingerprint,response,response_expires_at) VALUES (?,?,?,?)')
+    .run(request.id, request.fingerprint, storeResponse(db, JSON.stringify(result)), Date.now() + responseLifetime);
 }
 
 export function migrateOperations(db) {
@@ -90,7 +94,6 @@ export function migrateOperations(db) {
     id INTEGER PRIMARY KEY, batch TEXT NOT NULL, product_id INTEGER NOT NULL REFERENCES products(id),
     name TEXT NOT NULL, before_stock REAL NOT NULL, after_stock REAL NOT NULL,
     reason TEXT NOT NULL, kind TEXT NOT NULL, created_at TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS operation_requests (id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, response TEXT NOT NULL);
   `);
 }
 
@@ -110,7 +113,7 @@ export function installOperations(app, db, { productValues, generateBarcode, cat
     try {
       res.json(fn(req));
     } catch (error) {
-      res.status(400).json({ error: error.message });
+      res.status(error.status || 400).json({ error: error.message });
     }
   };
   const mutation = (req, fn) =>

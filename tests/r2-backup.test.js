@@ -57,12 +57,14 @@ test('online snapshot restores SQLite, prevents overlapping runs and cleans temp
     writeFileSync(file + '.restored', restored);
     const copy = new DatabaseSync(file + '.restored');
     assert.equal(copy.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+    assert.equal(copy.prepare("SELECT response FROM operation_requests WHERE id='expired'").get().response, '');
     assert.equal(copy.prepare('SELECT username FROM users WHERE id=1').get().username, 'admin');
     copy.close(); entered(); await gate;
   } });
   const c = (await f.configure(credentials)).data;
+  f.db.exec(`INSERT INTO operation_requests(id,fingerprint,response,response_expires_at) VALUES ('expired','test','{"ok":true}',1)`);
   const pending = f.request('/settings/r2-backup/run', 'POST', { version: c.version });
-  await started;
+  await Promise.race([started, pending.then(() => assert.fail("backup ended before the upload was verified"))]);
   assert.equal((await f.request('/settings/r2-backup/run', 'POST', { version: c.version })).status, 409);
   release();
   const result = await pending;

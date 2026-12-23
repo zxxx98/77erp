@@ -1,6 +1,7 @@
 import { dismissApprovalNotices } from './production-ui-helpers.js';
 import { test, expect, devices } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { pruneOperationResponses } from '../../server/operation-responses.js';
 import { createApp } from '../../server/app.js';
 import { productionRegistrationUrl } from '../../shared/production-link.js';
 
@@ -379,4 +380,29 @@ test('quick final output allows actual usage adjustments and root output consume
     expect(order.receipt_documents).toHaveLength(1);
     expect(order.receipt_documents[0].status).toBe('pending'); expect(order.status).toBe('in_progress');
   } finally { await f.close(); }
+});
+
+for (const mode of ['desktop', 'iPhone 13', 'pwa']) test(`${mode} expired registration replay displays a warning without posting twice`, async ({ browser }) => {
+  const context = await browser.newContext({ locale: 'zh-CN', serviceWorkers: mode === 'pwa' ? 'allow' : 'block',
+    ...(mode === 'desktop' ? {} : devices[mode === 'pwa' ? 'Pixel 7' : mode]) });
+  const page = await context.newPage();
+  const f = await fixture(page);
+  try {
+    await page.goto(f.link);
+    if (mode === 'pwa') await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.locator('.registration-picker-trigger').click();
+    await page.getByRole('searchbox', { name: '搜索工序、路线、BOM 或层级', exact: true }).fill('半成品配方');
+    await page.locator('.registration-option-row').filter({ hasText: f.longName }).getByRole('radio').click();
+    await page.getByLabel('本次数量', { exact: true }).fill('2');
+    await page.route('**/api/production-orders/*/operations/report', async route => {
+      const posted = await route.fetch();
+      expect(posted.ok()).toBe(true);
+      f.db.exec('UPDATE operation_requests SET response_expires_at=1');
+      pruneOperationResponses(f.db);
+      await route.continue();
+    }, { times: 1 });
+    await page.getByRole('button', { name: '提交登记', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('原结果已过期');
+    expect((await f.get()).operation_routes.find(route => route.path === '1').reports).toHaveLength(1);
+  } finally { await f.close(); await context.close(); }
 });

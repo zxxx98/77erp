@@ -1,3 +1,4 @@
+import { pruneOperationResponses } from '../server/operation-responses.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -312,6 +313,16 @@ test('registration requests remain idempotent and permission checks precede both
   assert.equal((await f.get()).pending_registration_count, 1);
   assert.equal((await f.command(`/production-orders/${o.id}/operations/registrations/reconcile`, { version: first.version }, { cookie: '' })).status, 401);
   assert.equal((await f.command(`/production-orders/${o.id}/operations/registrations/${pending(first)[0].id}/approve`, { version: first.version }, { cookie: '' })).status, 401);
+  f.db.exec('UPDATE operation_requests SET response_expires_at=1');
+  const retry = () => f.request(`/production-orders/${o.id}/complete?language=en`, body);
+  for (const clean of [false, true]) {
+    if (clean) pruneOperationResponses(f.db);
+    const expired = await retry();
+    assert.equal(expired.status, 409);
+    assert.equal(expired.data.code, 'OPERATION_RESPONSE_EXPIRED');
+    assert.match(expired.data.message, /already submitted/);
+    assert.equal((await f.get()).pending_registration_count, 1);
+  }
   const otherResponse=await f.command('/warehouses', { name: '其他仓库' });
   assert.equal(otherResponse.status,201);const other=otherResponse.data;
   assert.equal((await f.command(`/production-orders/${o.id}/complete`, { ...body, request_id: randomUUID(), version: first.version }, { warehouseId: other.id })).status, 404);
