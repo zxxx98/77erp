@@ -581,6 +581,7 @@ function StandardApp({ admin, onLogout }) {
                   setSearch={setSearch}
                   showProduct={(product) => setModal({ kind: "productDetail", product })}
                   edit={(product) => setModal({ kind: "product", product })}
+                  copy={(copyFrom) => setModal({ kind: "product", copyFrom })}
                   barcode={(product) => setModal({ kind: "barcode", product })}
                 />
               )}
@@ -628,6 +629,7 @@ function StandardApp({ admin, onLogout }) {
       {can('products') && modal?.kind === "product" && (
         <ProductForm
           product={modal.product}
+          copyFrom={modal.copyFrom}
           categories={data.categories || []}
           units={data.settings.units}
           warehouses={data.warehouses || []}

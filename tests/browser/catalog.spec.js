@@ -1,5 +1,5 @@
 import { chooseOption } from "./dropdown-helpers.js";
-import { test, expect } from '@playwright/test';
+import { test, expect, devices } from '@playwright/test';
 
 test.beforeAll(async ({ request }) => {
   const response = await request.post('/api/auth/setup', { data: { username: 'admin', password: 'Test-admin-123' } });
@@ -112,3 +112,58 @@ test('inventory shows the shared category tree and filters rows by the selected 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(errors).toEqual([]);
 });
+
+for (const mobile of [false, true]) {
+  test.describe(mobile ? 'mobile catalog' : 'desktop catalog', () => {
+    if (mobile) {
+      const { defaultBrowserType, ...deviceOptions } = devices['Pixel 7'];
+      test.use(deviceOptions);
+    }
+
+    test('copy a material into a separate, editable record with a new barcode and zero stock', async ({ page }) => {
+      const suffix = `${mobile ? 'mobile' : 'desktop'}-${Date.now()}`;
+      const { id: category_id } = await (await page.request.post('/api/categories', { data: { name: `复制分类-${suffix}` } })).json();
+      const source = {
+        name: `复制来源-${suffix}`, barcode: `COPY-${suffix}`, category_id, unit: '件',
+        cost: 12.5, price: 21, threshold: 5, production_type: '半成品', specification: '红色 / 2米',
+        note: '独立包装', image: 'https://img.77erp.test/file/copy.png', unit_round_up: 1, is_fixed_asset: 1,
+      };
+      const created = await page.request.post('/api/products', { data: { ...source, inspection_date: '2030-01-01' } });
+      expect(created.status()).toBe(201);
+      const { id } = await created.json();
+      expect((await page.request.post('/api/stocktakes', {
+        data: { request_id: `copy-stocktake-${suffix}`, reason: '复制测试', items: [{ product_id: id, expected_stock: 0, counted: 8 }] },
+      })).ok()).toBe(true);
+
+      await page.goto('/#products');
+      if (mobile) {
+        await page.getByRole('button', { name: `${source.name}，库存 8 件`, exact: true }).click();
+        await page.getByRole('button', { name: '复制物料', exact: true }).click();
+      } else {
+        await page.getByRole('textbox', { name: '筛选物料' }).fill(source.barcode);
+        await page.locator('.product-table tr').filter({ hasText: source.barcode }).getByRole('button', { name: '复制', exact: true }).click();
+        await page.getByRole('dialog', { name: '复制物料' }).getByRole('button', { name: '取消', exact: true }).click();
+        await page.getByRole('button', { name: '网格视图' }).click();
+        await page.locator('.product-grid-card').filter({ hasText: source.barcode }).getByRole('button', { name: '复制', exact: true }).click();
+      }
+
+      const form = page.getByRole('dialog', { name: '复制物料' });
+      const name = form.getByRole('textbox', { name: '物料名称' });
+      await expect(name).toHaveValue(source.name);
+      await expect(form.getByRole('textbox', { name: '规格型号' })).toHaveValue(source.specification);
+      await expect(form.getByPlaceholder('扫描或输入条码，可留空')).toHaveValue('');
+      const newName = `${source.name}-副本`;
+      await name.fill(newName);
+      await form.getByRole('button', { name: '保存物料', exact: true }).click();
+      await expect(form).toHaveCount(0);
+
+      const { products } = await (await page.request.get(`/api/products?q=${encodeURIComponent(source.name)}`)).json();
+      const original = products.find(product => product.id === id);
+      const duplicate = products.find(product => product.name === newName);
+      expect(products).toHaveLength(2);
+      expect(original).toMatchObject({ ...source, stock: 8 });
+      expect(duplicate).toMatchObject({ ...source, name: newName, barcode: expect.stringMatching(/^SKU-\d+$/), stock: 0, active: 1, inspection_date: '' });
+      expect(duplicate.sync_key).not.toBe(original.sync_key);
+    });
+  });
+}

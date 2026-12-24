@@ -438,6 +438,7 @@ export function MobileProductDetail({ product, data, Modal, openOrder, openModal
     <Button onClick={() => openModal({ kind: 'barcode', product })}>{translate("warehouse.material.barcode")}</Button>
     {can('bom') && onViewBom && <Button onClick={onViewBom}>{translate("warehouse.view.bom")}</Button>}
     {can('products') && <Button disabled={busy} onClick={() => openModal({ kind: 'product', product })}>{translate("warehouse.edit.material")}</Button>}
+    {can('products') && <Button disabled={busy} onClick={() => openModal({ kind: 'product', copyFrom: product })}>{translate("warehouse.copy.material")}</Button>}
     {manage('business') && <Button disabled={busy} onClick={() => openModal({ kind: 'stockQr', product })}>{translate("warehouse.inbound.and.outbound.qr.code")}</Button>}
     {can('stocktake') && <Button disabled={busy || !online} onClick={() => openModal({ kind: 'increase', product })}>{translate("warehouse.increase.stock.return")}</Button>}
     {can('stocktake') && <Button disabled={busy || !online || product.stock <= 0} onClick={() => openModal({ kind: 'reduce', product })}>{translate("warehouse.reduce.stock.loss")}</Button>}

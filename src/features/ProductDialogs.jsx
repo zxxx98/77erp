@@ -188,14 +188,19 @@ function ProductDetail({ product, data, warehouseName, onViewOrder, onClose, onV
   </Modal>;
 }
 
-function ProductForm({ product, categories, units = ["个"], warehouses, warehouseId, onClose, onSaved }) {
+const copyableProductFields = [
+  'name', 'category', 'category_id', 'unit', 'cost', 'price', 'threshold',
+  'image', 'specification', 'note', 'production_type', 'is_fixed_asset', 'unit_round_up',
+];
+
+function ProductForm({ product, copyFrom, categories, units = ["个"], warehouses, warehouseId, onClose, onSaved }) {
   useLocale();
   const [syncTargets, setSyncTargets] = useState([]);
   const [currentCategories, setCurrentCategories] = useState(categories);
   const options = flattenCategories(currentCategories);
   const [conflict, setConflict] = useState(false);
   const [latest, setLatest] = useState(null);
-  const [form, setForm] = useState(
+  const [form, setForm] = useState(() =>
     product || {
       name: "",
       barcode: "",
@@ -213,6 +218,7 @@ function ProductForm({ product, categories, units = ["个"], warehouses, warehou
       production_type: '',
       default_route_id: null,
       inspection_date: '', inspection_interval: 0, inspection_unit: 'month',
+      ...(copyFrom && Object.fromEntries(copyableProductFields.map(key => [key, copyFrom[key]]))),
     },
   );
   const [error, setError] = useState(""),
@@ -299,9 +305,10 @@ function ProductForm({ product, categories, units = ["个"], warehouses, warehou
     <label>{translate("warehouse.specifications.and.models")}<AntInput maxLength={500} placeholder={translate("warehouse.for.example.3.cores.1.5.mm.rated.voltage.300.500v")} value={form.specification || ''} onChange={e => change('specification', e.target.value)} />
     </label>
   );
+  const title = product ? 'warehouse.edit.material' : copyFrom ? 'warehouse.copy.material' : 'warehouse.add.new.material';
   return (
     <Modal
-      title={product ? translate("warehouse.edit.material") : translate("warehouse.add.new.material")}
+      title={translate(title)}
       subtitle={translate("warehouse.fill.in.the.material.information.the.barcode.is.optional.leave.it")}
       onClose={close}
       presentation="drawer"

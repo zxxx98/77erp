@@ -218,7 +218,7 @@ export function ProductBatchDialog({ mode, selectedProducts, onClose, onComplete
   );
 }
 
-function Products({ data, search, setSearch, edit, showProduct, barcode, onCategoriesChanged, onSaved, isAdmin }) {
+function Products({ data, search, setSearch, edit, copy, showProduct, barcode, onCategoriesChanged, onSaved, isAdmin }) {
   useLocale();
   const { can } = usePermissions();
   const [status, setStatus] = useState("active");
@@ -490,6 +490,7 @@ function Products({ data, search, setSearch, edit, showProduct, barcode, onCateg
                             className="text-button"
                             hidden={!can("products")} onClick={() => edit(p)}
                           >{translate("warehouse.edit")}</AntButton>
+                          <AntButton type="text" htmlType="button" className="text-button" hidden={!can("products")} disabled={busy} onClick={() => copy(p)}>{translate("warehouse.copy")}</AntButton>
                           {lifecycleActions(p)}
                         </div>
                       </td>
@@ -540,6 +541,7 @@ function Products({ data, search, setSearch, edit, showProduct, barcode, onCateg
                       <ScanLine size={15} />{translate("warehouse.material.barcode")}</AntButton>
                     <AntButton type="text" htmlType="button" hidden={!can("products")} onClick={() => edit(p)}>{translate("warehouse.edit")}<ChevronRight size={13} />
                     </AntButton>
+                    <AntButton type="text" htmlType="button" hidden={!can("products")} disabled={busy} onClick={() => copy(p)}>{translate("warehouse.copy")}</AntButton>
                     {lifecycleActions(p)}
                   </div>
                 </article>

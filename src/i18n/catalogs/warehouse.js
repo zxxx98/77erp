@@ -2084,6 +2084,16 @@ export default {
     "Edit material",
     "Chỉnh sửa vật tư"
   ],
+  "warehouse.copy": [
+    "复制",
+    "Copy",
+    "Sao chép"
+  ],
+  "warehouse.copy.material": [
+    "复制物料",
+    "Copy material",
+    "Sao chép vật tư"
+  ],
   "warehouse.reduce.stock.loss": [
     "减少库存（报损）",
     "Reduce stock (loss)",
