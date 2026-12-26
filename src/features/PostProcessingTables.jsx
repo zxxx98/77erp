@@ -7,7 +7,7 @@ import { api } from '../api.js';
 import { useBusiness } from '../business-api.js';
 import { t } from '../i18n/index.js';
 import { queryPath, usePagedQuery } from '../queries.js';
-import { PostProcessingPlan } from './PostProcessingPlan.jsx';
+import { PostProcessingPlan, postMaterialLabel } from './PostProcessingPlan.jsx';
 
 const path = '/post-processing-tables';
 
@@ -80,8 +80,8 @@ export function PostProcessingTables({ data, onBack }) {
             materials: (row.materials ?? []).map(material => {
               let quantity;
               try { quantity = parseQuantity(material.quantity, true); }
-              catch { throw new Error(t('production.postProcessingMaterialInvalid', { name: material.name })); }
-              if (material.unit_round_up && !Number.isInteger(quantity)) throw new Error(t('production.postProcessingMaterialWhole', { name: material.name }));
+              catch { throw new Error(t('production.postProcessingMaterialInvalid', { name: postMaterialLabel(material) })); }
+              if (material.unit_round_up && !Number.isInteger(quantity)) throw new Error(t('production.postProcessingMaterialWhole', { name: postMaterialLabel(material) }));
               return { product_id: material.product_id, quantity, note: material.note ?? '' };
             }) }));
           await action.send(editor.id ? `${path}/${editor.id}` : path, { name: editor.name, note: editor.note, enabled: editor.enabled, version: editor.version, operations }, options);

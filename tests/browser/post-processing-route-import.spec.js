@@ -29,9 +29,11 @@ for (const mode of ['desktop', 'Pixel 7', 'iPhone 13', 'pwa']) test(`${mode} imp
   try {
     await post('/auth/setup', { username: 'importadmin', password: 'Test-admin-123' });
     await post('/settings/reset', { confirmation: 'RESET_BUSINESS_DATA' });
-    const carton = await post('/products', { name: '纸箱', barcode: randomUUID(), category: '生产', unit: '个', cost: 1, price: 2, threshold: 0 });
+    const addCarton = specification => post('/products', { name: '纸箱', specification, barcode: randomUUID(), category: '生产', unit: '个', cost: 1, price: 2, threshold: 0 });
+    const smallSpec = '300×200×150 mm', largeSpec = '600×400×300 mm';
+    const small = await addCarton(smallSpec), large = await addCarton(largeSpec);
     const route = await addRoute('包装路线', {
-      nodes: [{ ...node('pack', '装箱'), materials: [{ product_id: carton.id, quantity: 1 }] }, node('check', '复检'), node('label', '贴标')],
+      nodes: [{ ...node('pack', '装箱'), materials: [{ product_id: small.id, quantity: 1 }, { product_id: large.id }] }, node('check', '复检'), node('label', '贴标')],
       edges: [{ from: 'label', to: 'check' }, { from: 'check', to: 'pack' }],
       default_price_table_name: 'A型号包装',
       price_tables: [{ id: 'model-b', name: 'B型号包装', prices: { pack: { unit_price: 3, currency: 'CNY' } } }],
@@ -73,9 +75,17 @@ for (const mode of ['desktop', 'Pixel 7', 'iPhone 13', 'pwa']) test(`${mode} imp
     }
     await coefficient('复检').fill('50');
     await quantityInput.fill('100');
-    const cartonQuantity = page.getByLabel('每次用量 纸箱', { exact: true });
-    await expect(cartonQuantity).toHaveValue('');
-    await cartonQuantity.fill('2');
+    const cartonRow = spec => plan.locator('.post-processing-material-editor').filter({ has: page.getByText(spec, { exact: true }) });
+    const smallRow = cartonRow(smallSpec), largeRow = cartonRow(largeSpec);
+    const smallQuantity = smallRow.getByLabel(`每次用量 纸箱 · ${smallSpec}`, { exact: true });
+    const largeQuantity = largeRow.getByLabel(`每次用量 纸箱 · ${largeSpec}`, { exact: true });
+    await expect(smallQuantity).toHaveValue('');
+    await smallQuantity.fill('2');
+    await button('保存工序表').click();
+    await expect(page.getByRole('alert')).toContainText(`纸箱 · ${largeSpec}`);
+    await largeQuantity.fill('1');
+    const largeNote = largeRow.getByLabel(`备注 纸箱 · ${largeSpec}`, { exact: true });
+    await largeNote.fill('外箱');
 
     await openRoute('包装路线');
     await expect(importRoute).toBeDisabled();
@@ -98,9 +108,16 @@ for (const mode of ['desktop', 'Pixel 7', 'iPhone 13', 'pwa']) test(`${mode} imp
     expect(operations).toMatchObject([
       { route_id: route.id, route_version: route.version, node_id: 'label', price_table_id: null, price_table_name: 'A型号包装', product_coefficient: 20 },
       { route_id: route.id, route_version: route.version, node_id: 'check', price_table_id: 'model-b', product_coefficient: 50 },
-      { route_id: route.id, route_version: route.version, node_id: 'pack', price_table_id: 'model-b', product_coefficient: 100, materials: [{ product_id: carton.id, quantity: 2 }] },
+      { route_id: route.id, route_version: route.version, node_id: 'pack', price_table_id: 'model-b', product_coefficient: 100,
+        materials: [{ product_id: small.id, quantity: 2 }, { product_id: large.id, quantity: 1, note: '外箱' }] },
     ]);
     await expect(page.getByText('包装工序表', { exact: true })).toBeVisible();
+    await button('编辑工序表').click();
+    await expect(smallRow.getByText(smallSpec, { exact: true })).toBeVisible();
+    await expect(largeRow.getByText(largeSpec, { exact: true })).toBeVisible();
+    await expect(smallQuantity).toHaveValue('2');
+    await expect(largeQuantity).toHaveValue('1');
+    await expect(largeNote).toHaveValue('外箱');
   } finally {
     await context.close();
     await new Promise(resolve => server.close(resolve));

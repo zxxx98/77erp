@@ -14,6 +14,19 @@ import './post-processing-plan.css';
 
 const MAX_OPERATIONS = 50;
 
+export function postMaterialLabel({ name, specification }) {
+  return specification ? `${name} · ${specification}` : name;
+}
+
+function PostMaterialCell({ material }) {
+  return <td className="erp-cell-main">
+    <div className="erp-cell-stack">
+      <strong>{material.name}</strong>
+      {material.specification && <small>{material.specification}</small>}
+    </div>
+  </td>;
+}
+
 function materialsPerRun(row) {
   return (row.usage_basis === 'material' ? row.materials_per_run : row.materials) ?? [];
 }
@@ -52,7 +65,7 @@ export function PostProcessingPlannedMaterials({ rows, plannedQuantity }) {
         </thead>
         <tbody>
           {[...totals.values()].map(material => <tr key={material.product_id}>
-            <td className="erp-cell-main"><strong>{material.name}</strong></td>
+            <PostMaterialCell material={material} />
             <td className="erp-col-num" data-label={t('production.plannedUsage')}><span>{t('production.fixedMaterialPlanned', { quantity: formatExactQuantity(material.total, getFormatLocale()), unit: material.unit })}</span></td>
           </tr>)}
         </tbody>
@@ -121,11 +134,12 @@ export function PostProcessingPlan({ rows, onChange, data, unit, plannedQuantity
                       {row.materials.map(material => {
                         const values = quantity => ({ quantity: formatExactQuantity(quantity, getFormatLocale()), unit: material.unit });
                         if (!readOnly) {
-                          const materialLabel = `${t('production.postProcessingMaterialPerRun')} ${material.name}`;
+                          const name = postMaterialLabel(material);
+                          const materialLabel = `${t('production.postProcessingMaterialPerRun')} ${name}`;
                           const updateMaterial = changes => onChange(rows.map((item, rowIndex) => rowIndex === index ? { ...item, materials: item.materials.map(entry =>
                             entry.product_id === material.product_id ? { ...entry, ...changes } : entry) } : item));
                           return <tr key={material.product_id} className="post-processing-material-editor">
-                            <td className="erp-cell-main"><strong>{material.name}</strong></td>
+                            <PostMaterialCell material={material} />
                             <td className="erp-cell-full" data-label={`${t('production.postProcessingMaterialPerRun')} (${material.unit})`}>
                               <div className="erp-inline-field">
                                 <FormField required value={material.quantity} label={materialLabel}>
@@ -135,14 +149,14 @@ export function PostProcessingPlan({ rows, onChange, data, unit, plannedQuantity
                               </div>
                             </td>
                             <td className="erp-cell-full post-processing-material-note" data-label={t('production.note')}>
-                              <Input aria-label={`${t('production.note')} ${material.name}`} maxLength={500} value={material.note ?? ''} disabled={disabled}
+                              <Input aria-label={`${t('production.note')} ${name}`} maxLength={500} value={material.note ?? ''} disabled={disabled}
                                 onChange={event => updateMaterial({ note: event.target.value })} />
                             </td>
                           </tr>;
                         }
                         const quantity = perRun.find(entry => entry.product_id === material.product_id)?.quantity ?? material.quantity;
                         return <tr key={material.product_id}>
-                          <td className="erp-cell-main"><strong>{material.name}</strong></td>
+                          <PostMaterialCell material={material} />
                           <td className="erp-col-num" data-label={t('production.fixedMaterialsCol')}>
                             <span>
                               {row.usage_basis === 'material' && <>{t('production.bomPostMaterialRate', values(exactQuantity(material)))} · </>}
