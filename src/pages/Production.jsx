@@ -575,7 +575,7 @@ export function Production({ data, initialBom, onChanged, onNavigate, onSwitchWa
     const postProcessingRows = editor.kind === 'new' ? editor.postTable?.operations || [] : editor.kind === 'edit'
       ? (source?.operation_routes || []).filter(route => route.product_coefficient != null).map(route => ({
         route_id: route.id, node_id: route.operations[0].id, route_name: route.route_name, name: route.operations[0].name,
-        price_table_name: route.graph.price_table_name,
+        price_table_id: route.graph.price_table_id, price_table_name: route.graph.price_table_name,
         product_coefficient: route.product_coefficient,
         ...(route.graph.post_processing_materials_per_unit ? { usage_basis: 'material', materials: route.graph.post_processing_materials_per_unit, materials_per_run: route.post_processing_materials } : { materials: route.post_processing_materials }),
       })) : [];

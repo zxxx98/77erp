@@ -12,7 +12,8 @@ import { useBusiness } from '../business-api.js';
 import { t, translateText } from '../i18n/index.js';
 import { useLocale } from '../i18n/react.jsx';
 import { mobileDevice } from '../device.js';
-import { validateProcessGraph, arrangeProcessGraph, processPriceTables } from '../../shared/process-routes.js';
+import { priceTableLabel } from '../features/price-table-label.js';
+import { DEFAULT_PRICE_TABLE, validateProcessGraph, arrangeProcessGraph, processPriceTables } from '../../shared/process-routes.js';
 import { ProcessGraph, ProcessFlowStrip, orderProcessNodes } from '../features/ProcessGraph.jsx';
 import { addProcessNode } from '../features/process-graph-editing.js';
 import { PostProcessingMaterialEditor, postProcessingMaterialPayload } from '../features/PostProcessingMaterialEditor.jsx';
@@ -25,7 +26,7 @@ export function ProcessRoutes({ data }) {
   const [showPostTables, setShowPostTables] = useState(false);
   const [q, setQ] = useState(''), [productionType, setProductionType] = useState('成品'), [status, setStatus] = useState('all'), [sort, setSort] = useState('custom'), [offset, setOffset] = useState(0), [revision, setRevision] = useState(0);
   const [routeKind, setRouteKind] = useState('production');
-  const [priceTableId, setPriceTableId] = useState('default');
+  const [priceTableId, setPriceTableId] = useState(DEFAULT_PRICE_TABLE);
   const [editor, setEditor] = useState(null), [baseline, setBaseline] = useState(''), [selected, setSelected] = useState('');
   const [view, setView] = useState(mobileDevice ? 'list' : 'graph'), [connecting, setConnecting] = useState(null), [message, setMessage] = useState('');
   const queryData = useMemo(() => ({ ...data, routeRevision: revision }), [data, revision]);
@@ -51,7 +52,7 @@ export function ProcessRoutes({ data }) {
     window.addEventListener('erp:before-navigate', before); window.addEventListener('beforeunload', unload);
     return () => { window.removeEventListener('erp:before-navigate', before); window.removeEventListener('beforeunload', unload); };
   }, []);
-  const apply = route => { setEditor(route); setBaseline(JSON.stringify(route)); setSelected(route.graph.nodes[0]?.id || ''); setPriceTableId('default'); setConnecting(null); action.setError(''); setMessage(''); };
+  const apply = route => { setEditor(route); setBaseline(JSON.stringify(route)); setSelected(route.graph.nodes[0]?.id || ''); setPriceTableId(DEFAULT_PRICE_TABLE); setConnecting(null); action.setError(''); setMessage(''); };
   const open = (route, copy = false) => action.run(async () => {
     const result = await api(`/process-routes/${route.id}`, { warehouseId: data.warehouse_id });
     apply(copy ? { name: `${result.name} (${t('route.copy')})`.slice(0, 100), note: result.note, enabled: 1, route_kind: result.route_kind, graph: result.graph } : result);
@@ -146,8 +147,13 @@ export function ProcessRoutes({ data }) {
   </div>;
   const graph = editor.graph, orderedNodes = orderProcessNodes(graph), node = orderedNodes.find(n => n.id === selected) || graph.nodes.find(n => n.id === selected);
   const priceTables = processPriceTables(graph), priceTable = priceTables.find(table => table.id === priceTableId) || priceTables[0];
+  const isDefaultTable = priceTable.id === DEFAULT_PRICE_TABLE;
+  const renamePriceTable = name => {
+    if (isDefaultTable) update({ graph: { ...graph, default_price_table_name: name } });
+    else update({ graph: { ...graph, price_tables: graph.price_tables.map(table => table.id === priceTable.id ? { ...table, name } : table) } });
+  };
   const patchPrice = (nodeId, changes) => {
-    if (priceTable.id === 'default') update({ graph: { ...graph, nodes: graph.nodes.map(row => row.id === nodeId ? { ...row, ...changes } : row) } });
+    if (isDefaultTable) update({ graph: { ...graph, nodes: graph.nodes.map(row => row.id === nodeId ? { ...row, ...changes } : row) } });
     else update({ graph: { ...graph, price_tables: graph.price_tables.map(table => table.id === priceTable.id
       ? { ...table, prices: { ...table.prices, [nodeId]: { ...table.prices[nodeId], ...changes } } } : table) } });
   };
@@ -193,9 +199,12 @@ export function ProcessRoutes({ data }) {
       <p className="bom-hint">{t(editor.route_kind === 'post_processing' ? 'route.postPriceTablesHint' : 'route.priceTablesHint')}</p>
       <div className="process-price-tools">
         <label>{t('route.priceTable')}<Select aria-label={t('route.priceTable')} value={priceTable.id} disabled={action.busy} onChange={setPriceTableId}>
-          {priceTables.map(table => <option key={table.id} value={table.id}>{table.id === 'default' ? t('route.defaultPriceTable') : table.name}</option>)}
+          {priceTables.map(table => <option key={table.id} value={table.id}>{priceTableLabel(table.id, table.name)}</option>)}
         </Select></label>
-        {priceTable.id !== 'default' && <label>{t('route.priceTableName')}<Input aria-label={t('route.priceTableName')} maxLength={80} value={priceTable.name} disabled={action.busy} onChange={event => update({ graph: { ...graph, price_tables: graph.price_tables.map(table => table.id === priceTable.id ? { ...table, name: event.target.value } : table) } })} /></label>}
+        <label>{t('route.priceTableName')}
+          <Input aria-label={t('route.priceTableName')} maxLength={80} value={priceTable.name} disabled={action.busy}
+            placeholder={isDefaultTable ? t('route.defaultPriceTable') : undefined} onChange={event => renamePriceTable(event.target.value)} />
+        </label>
         <Button icon={Plus} disabled={action.busy || priceTables.length >= 30} onClick={() => {
           const id = crypto.randomUUID();
           let number = priceTables.length + 1, name = t('route.newPriceTable', { number });
@@ -203,9 +212,9 @@ export function ProcessRoutes({ data }) {
           update({ graph: { ...graph, price_tables: [...(graph.price_tables || []), { id, name, prices: structuredClone(priceTable.prices) }] } });
           setPriceTableId(id);
         }}>{t('route.addPriceTable')}</Button>
-        {priceTable.id !== 'default' && <Button kind="danger" icon={Trash2} disabled={action.busy} onClick={() => {
+        {!isDefaultTable && <Button kind="danger" icon={Trash2} disabled={action.busy} onClick={() => {
           if (!window.confirm(t('route.deletePriceTableConfirm', { name: priceTable.name }))) return;
-          update({ graph: { ...graph, price_tables: graph.price_tables.filter(table => table.id !== priceTable.id) } }); setPriceTableId('default');
+          update({ graph: { ...graph, price_tables: graph.price_tables.filter(table => table.id !== priceTable.id) } }); setPriceTableId(DEFAULT_PRICE_TABLE);
         }}>{t('route.deletePriceTable')}</Button>}
       </div>
       <div className="process-price-rows erp-table-wrap erp-table-mobile-stack">
@@ -276,7 +285,7 @@ export function ProcessRoutes({ data }) {
           <label>{t('route.nodeNote')}<Input.TextArea rows={3} aria-label={t('route.nodeNote')} value={node.note} maxLength={500} disabled={action.busy} onChange={event => patchNode({ note: event.target.value })} /></label>
           <label>{t('route.multiplier')}<Input type="number" min="0.0001" max="99999999" step="0.0001" aria-label={t('route.multiplier')} value={node.multiplier ?? 1} disabled={action.busy} onChange={event => patchNode({ multiplier: event.target.value === '' ? '' : Number(event.target.value) })} /></label>
           <p className="bom-hint">{t('route.multiplierHint')}</p>
-          <p className="bom-hint">{t('route.priceTable')} · {priceTable.id === 'default' ? t('route.defaultPriceTable') : priceTable.name}</p>
+          <p className="bom-hint">{t('route.priceTable')} · {priceTableLabel(priceTable.id, priceTable.name)}</p>
           <label>{t('payroll.unitPrice')}<Input type="number" min="0" max="99999999" step="0.0001" aria-label={t('payroll.unitPrice')} value={activePrice.unit_price ?? ''} placeholder={t('payroll.unpriced')} disabled={action.busy} onChange={event => patchPrice(node.id, { unit_price: event.target.value === '' ? null : Number(event.target.value), currency: activePrice.currency || 'CNY' })} /></label>
           <label>{t('payroll.currency')}<Select aria-label={t('payroll.currency')} value={activePrice.currency || 'CNY'} disabled={action.busy} onChange={currency => patchPrice(node.id, { currency })}>{PAYROLL_CURRENCIES.map(code => <option key={code} value={code}>{code}</option>)}</Select></label>
           <p className="bom-hint">{t('payroll.priceHint')}</p>

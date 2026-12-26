@@ -3,10 +3,11 @@ import { useQuery, queryPath } from '../queries.js';
 import { t } from '../i18n/index.js';
 import { useLocale } from '../i18n/react.jsx';
 import { Input } from '../ui/controls.jsx';
+import { priceTableLabel } from './price-table-label.js';
 import { Select } from '../Dropdown.jsx';
 import { Button, QueryStatus } from '../components/common.jsx';
 import { ProcessGraph, ProcessFlowStrip } from './ProcessGraph.jsx';
-import { processPriceTables, processGraphWithPrices } from '../../shared/process-routes.js';
+import { DEFAULT_PRICE_TABLE, processPriceTables, processGraphWithPrices } from '../../shared/process-routes.js';
 
 export function RoutePicker({ value, onChange, warehouseId, inherit = false, inheritedValue = null, priceTableId = null, onPriceTableChange, disabled = false }) {
   useLocale();
@@ -18,7 +19,7 @@ export function RoutePicker({ value, onChange, warehouseId, inherit = false, inh
   const options = (list.result?.routes || []).filter(route => route.enabled || route.id === value);
   const chosen = current.result || options.find(route => route.id === effectiveId);
   const tables = chosen ? processPriceTables(chosen.graph) : [];
-  const selectedTable = tables.find(table => table.id === (priceTableId ?? 'default'));
+  const selectedTable = tables.find(table => table.id === (priceTableId ?? DEFAULT_PRICE_TABLE));
   const graph = chosen && selectedTable ? processGraphWithPrices(chosen.graph, priceTableId) : chosen?.graph;
   return <div className="process-picker">
     <div className="process-picker-controls">
@@ -32,9 +33,9 @@ export function RoutePicker({ value, onChange, warehouseId, inherit = false, inh
     </div>
     <QueryStatus query={list} />
     {effectiveId && onPriceTableChange && <label>{t('route.priceTable')}
-      <Select aria-label={t('route.priceTable')} value={priceTableId ?? 'default'} disabled={disabled || current.loading || !chosen || !!current.error} onChange={next => onPriceTableChange(next === 'default' ? null : next)}>
-        {!selectedTable && <option value={priceTableId ?? 'default'}>{t('route.priceTableMissing')}</option>}
-        {tables.map(table => <option key={table.id} value={table.id}>{table.id === 'default' ? t('route.defaultPriceTable') : table.name}</option>)}
+      <Select aria-label={t('route.priceTable')} value={priceTableId ?? DEFAULT_PRICE_TABLE} disabled={disabled || current.loading || !chosen || !!current.error} onChange={next => onPriceTableChange(next === DEFAULT_PRICE_TABLE ? null : next)}>
+        {!selectedTable && <option value={priceTableId ?? DEFAULT_PRICE_TABLE}>{t('route.priceTableMissing')}</option>}
+        {tables.map(table => <option key={table.id} value={table.id}>{priceTableLabel(table.id, table.name)}</option>)}
       </Select>
       <small className="bom-hint">{t('route.priceTableBomHint')}</small>
     </label>}

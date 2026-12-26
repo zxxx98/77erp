@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ChevronRight, Minus, Plus, Maximize2 } from 'lucide-react';
 import { Button, PageHeading, QueryStatus } from '../components/common.jsx';
 import { Input } from '../ui/controls.jsx';
+import { selectedPriceTableLabel } from './price-table-label.js';
 import { useLocale } from '../i18n/react.jsx';
 import { ZoomViewport } from '../ui/ZoomViewport.jsx';
 import { t, getFormatLocale } from '../i18n/index.js';
@@ -18,7 +19,7 @@ const sourceLabel = source => t(source === 'snapshot' ? 'overview.fromSnapshot' 
 const noRouteLabel = production => t(production ? 'overview.noSnapshot' : 'overview.noRoute');
 
 function LayerHeading({ layer, production }) {
-  const routeLabel = layer.route ? `${layer.route.name} · ${layer.route.graph.price_table_name || t('route.defaultPriceTable')} · ${sourceLabel(layer.route_source)} · v${layer.route.version}` : noRouteLabel(production);
+  const routeLabel = layer.route ? `${layer.route.name} · ${selectedPriceTableLabel(layer.route.graph)} · ${sourceLabel(layer.route_source)} · v${layer.route.version}` : noRouteLabel(production);
   return <>
     <strong className="overview-layer-name" title={layer.name}>{layer.name}</strong>
     {layer.customer_part_number && <span className="overview-layer-part" title={`${t('production.customerPartNumber')}：${layer.customer_part_number}`}>{t('production.customerPartNumber')}：{layer.customer_part_number}</span>}

@@ -12,6 +12,7 @@ import { Button, Modal, PageHeading, QueryStatus, Badge } from '../components/co
 import { Input } from '../ui/controls.jsx';
 import { Select } from '../Dropdown.jsx';
 import { t, getFormatLocale } from '../i18n/index.js';
+import { selectedPriceTableLabel } from './price-table-label.js';
 import { useLocale } from '../i18n/react.jsx';
 import { parseExactQuantity as parseQuantity, exactQuantity, formatExactQuantity, quantityInput } from '../../shared/exact-quantity.js';
 import { ProcessGraph } from './ProcessGraph.jsx';
@@ -94,7 +95,7 @@ export function ProductionOperations({ order, path = '', data, canRegister, onRe
         <div className="process-progress-intro">
           <div className="process-progress-badges">
             <strong>{route.route_name}</strong>
-            <span className="process-meta-pill">{t('route.priceTable')} · {route.graph.price_table_name || t('route.defaultPriceTable')}</span>
+            <span className="process-meta-pill">{t('route.priceTable')} · {selectedPriceTableLabel(route.graph)}</span>
             <span className="process-meta-pill">{t('route.version', { version: route.route_version })}</span>
             <span className="process-meta-pill">{t('route.operations')} {route.operations.length}</span>
           </div>

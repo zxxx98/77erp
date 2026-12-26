@@ -4,6 +4,7 @@ import { Button, QueryStatus } from '../components/common.jsx';
 import { useQuery } from '../queries.js';
 import { usePermissions } from '../permissions.jsx';
 import { t, getFormatLocale } from '../i18n/index.js';
+import { selectedPriceTableLabel } from './price-table-label.js';
 import { useLocale } from '../i18n/react.jsx';
 import './production-operation-prices.css';
 
@@ -26,7 +27,7 @@ export function ProductionOperationPrices({ order, warehouseId, busy, onRefresh 
     {query.result && !query.result.routes.length && <p className="bom-empty">{t('production.noOperationPrices')}</p>}
     {query.result?.routes.map(route => <article key={route.id} className="production-price-route">
       <h3>{route.product_name} · {route.route_name}</h3>
-      <p className="bom-hint">{t('route.priceTable')} · {route.price_table_name || t('route.defaultPriceTable')}{route.path && !route.path.startsWith('@post:') && ` · ${route.path}`}</p>
+      <p className="bom-hint">{t('route.priceTable')} · {selectedPriceTableLabel(route)}{route.path && !route.path.startsWith('@post:') && ` · ${route.path}`}</p>
       <div className="production-price-table-wrap"><table className="production-price-table" aria-label={`${route.product_name} · ${route.route_name}`}>
         <thead><tr><th scope="col">{t('route.operations')}</th><th scope="col">{t('payroll.unitPrice')}</th><th scope="col">{t('route.multiplier')}</th></tr></thead>
         <tbody>{route.operations.map(node => <tr key={node.id}>

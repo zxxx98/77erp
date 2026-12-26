@@ -23,7 +23,7 @@ for (const mode of ['desktop', 'Pixel 7', 'iPhone 13', 'pwa']) test(`${mode} pro
     const graph = { nodes: [node('cut', { unit_price: 99, currency: 'VND' }), node('weld'), node('out')], edges: [{ from: 'cut', to: 'weld' }, { from: 'weld', to: 'out' }],
       price_tables: [{ id: 'model-a', name: 'A型号工价', prices: { cut: { unit_price: 1.2345, currency: 'USD' }, weld: { unit_price: 0, currency: 'CNY' } } }] };
     let route = await post('/process-routes', { name: '工价测试路线', note: '', enabled: 1, graph });
-    const postRoute = await post('/process-routes', { name: '包装工艺', note: '', enabled: 1, route_kind: 'post_processing', graph: { nodes: [{ id: 'pack', name: '包装', note: '', x: 24, y: 24, unit_price: 0.5, currency: 'CNY' }], edges: [] } });
+    const postRoute = await post('/process-routes', { name: '包装工艺', note: '', enabled: 1, route_kind: 'post_processing', graph: { default_price_table_name: '包装工价', nodes: [{ id: 'pack', name: '包装', note: '', x: 24, y: 24, unit_price: 0.5, currency: 'CNY' }], edges: [] } });
     const product = (name, routeId = null) => post('/products', { name, barcode: randomUUID(), category: '生产', unit: '件', cost: 1, price: 2, threshold: 0, default_route_id: routeId });
     const output = await product('工价成品', route.id), half = await product('工价半成品', route.id), raw = await product('工价原料');
     const makeBom = (product_id, name, items) => post('/boms', { product_id, name, base_quantity: 1, base_unit: '件', enabled: 1, note: '', route_price_table_id: 'model-a', items });
@@ -54,6 +54,7 @@ for (const mode of ['desktop', 'Pixel 7', 'iPhone 13', 'pwa']) test(`${mode} pro
     await expect(panel.getByRole('row').filter({ hasText: '焊接' }).first()).toContainText('CNY 0 / 件');
     await expect(panel.getByRole('row').filter({ hasText: '产出' }).first()).toContainText('未设置单价');
     await expect(panel.getByRole('row').filter({ hasText: '包装' })).toContainText('CNY 0.5 / 次');
+    await expect(panel).toContainText('包装工价（默认）');
     await expect(panel).toContainText('A型号工价');
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await panel.getByRole('button', { name: '刷新工价', exact: true }).click();

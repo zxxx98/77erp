@@ -206,7 +206,10 @@ export function installProcessRoutes(app, db, { operationRequest, saveOperationR
       fail('工艺已被引用，不能变更工艺类型。', 409);
     validateProcessGraph(body.graph);
     const { product_coefficient, price_table_id, price_table_name, post_processing_materials_per_unit, ...graph } = body.graph;
-    // Older clients preserve additional tables when saving unchanged topology.
+    // Older clients omit table settings. An explicit blank name resets the default label.
+    const defaultName = (graph.default_price_table_name ?? old?.graph.default_price_table_name)?.trim();
+    if (defaultName) graph.default_price_table_name = defaultName;
+    else delete graph.default_price_table_name;
     if (graph.price_tables === undefined && old?.graph.price_tables) graph.price_tables = old.graph.price_tables;
     validateProcessGraph(graph);
     if (old) {
@@ -362,8 +365,8 @@ export function syncProductionOperationPrices(db, req, order) {
     if (!route) continue;
     const snapshotGraph = parseGraph(pr.graph);
     const sourceGraph = processGraphWithPrices(parseGraph(route.graph), snapshotGraph.price_table_id);
-    const tableRenamed = snapshotGraph.price_table_id && snapshotGraph.price_table_name !== sourceGraph.price_table_name;
-    if (snapshotGraph.price_table_id) snapshotGraph.price_table_name = sourceGraph.price_table_name;
+    const tableRenamed = snapshotGraph.price_table_name !== sourceGraph.price_table_name;
+    snapshotGraph.price_table_name = sourceGraph.price_table_name;
     let changed = false;
     for (const node of snapshotGraph.nodes || []) {
       const sourceNode = (sourceGraph.nodes || []).find(n => n.id === node.id)

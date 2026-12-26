@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Button, Modal, QueryStatus } from '../components/common.jsx';
 import { Input } from '../ui/controls.jsx';
+import { priceTableLabel } from './price-table-label.js';
 import { Select } from '../Dropdown.jsx';
 import { DEFAULT_PRICE_TABLE, processPriceTables } from '../../shared/process-routes.js';
 import { useQuery, queryPath } from '../queries.js';
@@ -34,7 +35,7 @@ export function IndependentOperationPicker({ data, routeKind, title, emptyMessag
       </> : <>
         <strong>{selected.name}</strong>
         <label>{t('route.priceTable')}<Select aria-label={t('route.priceTable')} value={priceTableId} onChange={setPriceTableId}>
-          {tables.map(table => <option key={table.id} value={table.id}>{table.id === DEFAULT_PRICE_TABLE ? t('route.defaultPriceTable') : table.name}</option>)}
+          {tables.map(table => <option key={table.id} value={table.id}>{priceTableLabel(table.id, table.name)}</option>)}
         </Select></label>
         <Button kind="primary" disabled={!remainingNodes.length || exceedsLimit} onClick={() => addNodes(remainingNodes)}>{t('production.importPostProcessingRoute')}</Button>
         {!remainingNodes.length ? <p className="bom-hint">{t('production.postProcessingRouteAlreadyAdded')}</p>

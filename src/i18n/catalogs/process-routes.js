@@ -2,6 +2,7 @@ export default {
   'route.priceTables': ['工序单价表', 'Operation price tables', 'Bảng đơn giá công đoạn'],
   'route.priceTable': ['单价表', 'Price table', 'Bảng đơn giá'],
   'route.defaultPriceTable': ['默认单价表', 'Default price table', 'Bảng đơn giá mặc định'],
+  'route.namedDefaultPriceTable': ['{{name}}（默认）', '{{name}} (default)', '{{name}} (mặc định)'],
   'route.priceTableName': ['单价表名称（型号）', 'Price table name (model)', 'Tên bảng đơn giá (mẫu mã)'],
   'route.priceTablesHint': ['同一套工序可维护多张单价表，BOM 按成品型号选择。新增时复制当前表，各表独立设置单价和币种；工序倍率共用。空白表示未定价。', 'Maintain several price tables for the same operations and select one in each BOM. New tables copy the selected table. Prices and currencies are independent; operation multipliers are shared. Blank means unpriced.', 'Duy trì nhiều bảng đơn giá cho cùng quy trình và chọn trong từng BOM. Bảng mới sao chép bảng đang chọn. Đơn giá và tiền tệ độc lập; hệ số công đoạn dùng chung. Để trống là chưa định giá.'],
   'route.postPriceTablesHint': ['同一套后处理工序可维护多张单价表，生产单添加后处理工序时按型号选择。新增时复制当前表，各表独立设置单价和币种；工序倍率共用。空白表示未定价。', 'Maintain several price tables for the same post-processing operations. Select a table when adding an operation to a production order. New tables copy the selected table. Prices and currencies are independent; multipliers are shared. Blank means unpriced.', 'Duy trì nhiều bảng đơn giá cho cùng công đoạn xử lý sau. Chọn bảng khi thêm công đoạn vào lệnh sản xuất. Bảng mới sao chép bảng đang chọn. Đơn giá và tiền tệ độc lập; hệ số dùng chung. Để trống là chưa định giá.'],

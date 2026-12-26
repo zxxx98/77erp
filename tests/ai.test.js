@@ -1414,7 +1414,7 @@ test('AI distinguishes post-processing templates and explains output-based limit
   const product = f.db.prepare('SELECT * FROM products WHERE id=1').get();
   const raw = f.db.prepare('SELECT * FROM products WHERE id=2').get();
   const graph = { nodes: [{ id: 'pack', name: '打包', note: '', x: 24, y: 24, unit_price: 2, currency: 'CNY', materials: [{ product_id: raw.id, quantity: 2 }] }], edges: [],
-    price_tables: [{ id: 'model-b', name: 'B型号', prices: { pack: { unit_price: 3, currency: 'USD' } } }] };
+    default_price_table_name: 'A型号', price_tables: [{ id: 'model-b', name: 'B型号', prices: { pack: { unit_price: 3, currency: 'USD' } } }] };
   const created = await f.request(f.admin, '/process-routes', { request_id: randomUUID(), name: 'AI后处理打包', route_kind: 'post_processing', note: '', enabled: 1, graph });
   assert.equal(created.status, 200, JSON.stringify(created.data));
   f.use('search_process_routes', { route_kind: 'post_processing' });
@@ -1428,6 +1428,8 @@ test('AI distinguishes post-processing templates and explains output-based limit
   assert.equal(result.route_kind, 'post_processing');
   assert.equal(result.graph.nodes[0].materials[0].name, raw.name);
   assert.equal(result.graph.nodes[0].materials[0].quantity, 2);
+  assert.match(offered.find(tool => tool.function.name === 'get_process_route').function.description, /graph.default_price_table_name/);
+  assert.equal(result.graph.default_price_table_name, 'A型号');
   assert.equal(result.graph.price_tables[0].name, 'B型号');
   const prompt = f.calls.at(-1).body.messages[0].content;
   assert.match(prompt, /后处理.*向下取整.*向上取整/);

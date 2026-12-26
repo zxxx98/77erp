@@ -60,6 +60,37 @@ test('route graph rejects loops, disconnected outputs and malformed nodes and ar
   assert.equal(new Set(arrangeProcessGraph(parallel).nodes.map(n=>`${n.x},${n.y}`)).size,3);
 });
 
+test('renaming and clearing a default price table preserves bindings and changes snapshots only on sync', async t => {
+  const f = await fixture(t, { graph: modelPrices });
+  let route = f.route;
+  const save = default_price_table_name => f.command(`/process-routes/${route.id}`, {
+    ...route, graph: { ...modelPrices, default_price_table_name },
+  });
+  for (const value of [42, null, 'x'.repeat(81), ' B型号 ']) assert.equal((await save(value)).status, 400);
+  assert.throws(() => validateProcessGraph({ ...serial, default_price_table_name: {} }), /单价表/);
+  route = f.ok(await save(' A型号 '));
+  route = f.ok(await save(undefined)); // Clients without the new field preserve the name.
+  assert.equal(route.graph.default_price_table_name, 'A型号');
+  const overview = f.ok(await f.request(`/boms/${f.root.id}/process-overview`));
+  assert.equal(overview.layers[0].route.graph.price_table_name, 'A型号');
+  let order = await f.create();
+  const snapshot = () => order.operation_routes[0].graph;
+  assert.equal(snapshot().price_table_id, undefined);
+  assert.equal(snapshot().price_table_name, 'A型号');
+  assert.equal(snapshot().default_price_table_name, undefined);
+  route = f.ok(await save('A型号新价'));
+  order = await f.get(order.id);
+  assert.equal(snapshot().price_table_name, 'A型号');
+  const sync = async () => f.ok(await f.command(`/production-orders/${order.id}/sync-operation-prices`, { version: order.version }));
+  order = await sync();
+  assert.equal(snapshot().price_table_name, 'A型号新价');
+  route = f.ok(await save('  '));
+  assert.equal(route.graph.default_price_table_name, undefined);
+  order = await sync();
+  assert.equal(snapshot().price_table_name, undefined);
+  assert.equal(snapshot().nodes[0].unit_price, 1);
+});
+
 test('BOM-selected model prices drive wages and snapshots; syncing follows the original table', async t => {
   const f = await fixture(t, { graph: modelPrices });
   let defaultOrder = await f.start(await f.create());

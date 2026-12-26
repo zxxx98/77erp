@@ -7,6 +7,7 @@ import { Button } from '../components/common.jsx';
 import { Input } from '../ui/controls.jsx';
 import { FormField } from '../ui/FormField.jsx';
 import { t, getFormatLocale } from '../i18n/index.js';
+import { selectedPriceTableLabel } from './price-table-label.js';
 import { useLocale } from '../i18n/react.jsx';
 import { IndependentOperationPicker } from './IndependentOperationPicker.jsx';
 import './post-processing-plan.css';
@@ -86,7 +87,7 @@ export function PostProcessingPlan({ rows, onChange, data, unit, plannedQuantity
               <td className="erp-cell-main">
                 <div className="post-processing-name">
                   <strong>{row.name}</strong>
-                  <small>{row.route_name} · {t('route.priceTable')} · {row.price_table_name || t('route.defaultPriceTable')}</small>
+                  <small>{row.route_name} · {t('route.priceTable')} · {selectedPriceTableLabel(row)}</small>
                 </div>
               </td>
               <td data-label={t('production.coefficientCol')}>

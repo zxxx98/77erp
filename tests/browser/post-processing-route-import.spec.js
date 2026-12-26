@@ -33,6 +33,7 @@ for (const mode of ['desktop', 'Pixel 7', 'iPhone 13', 'pwa']) test(`${mode} imp
     const route = await addRoute('包装路线', {
       nodes: [{ ...node('pack', '装箱'), materials: [{ product_id: carton.id, quantity: 1 }] }, node('check', '复检'), node('label', '贴标')],
       edges: [{ from: 'label', to: 'check' }, { from: 'check', to: 'pack' }],
+      default_price_table_name: 'A型号包装',
       price_tables: [{ id: 'model-b', name: 'B型号包装', prices: { pack: { unit_price: 3, currency: 'CNY' } } }],
     });
     if (mode === 'desktop') {
@@ -46,6 +47,7 @@ for (const mode of ['desktop', 'Pixel 7', 'iPhone 13', 'pwa']) test(`${mode} imp
     await button('新建后处理工序表').click();
     await page.getByLabel('工序表名称', { exact: true }).fill('包装工序表');
     await openRoute('包装路线');
+    await expect(picker).toContainText('A型号包装（默认）');
     await button('贴标', picker).click();
     await coefficient('贴标').fill('20');
 
@@ -56,6 +58,7 @@ for (const mode of ['desktop', 'Pixel 7', 'iPhone 13', 'pwa']) test(`${mode} imp
     await importRoute.click();
     const plan = page.locator('.post-processing-plan');
     await expect(plan.locator('.post-processing-name strong')).toHaveText(['贴标', '复检', '装箱']);
+    await expect(plan).toContainText('A型号包装（默认）');
     await expect(plan).toContainText('纸箱');
     await expect(coefficient('贴标')).toHaveValue('20');
     await expect(coefficient('复检')).toHaveValue('');
@@ -93,7 +96,7 @@ for (const mode of ['desktop', 'Pixel 7', 'iPhone 13', 'pwa']) test(`${mode} imp
     expect(response.ok()).toBe(true);
     const { operations } = await response.json();
     expect(operations).toMatchObject([
-      { route_id: route.id, route_version: route.version, node_id: 'label', price_table_id: null, product_coefficient: 20 },
+      { route_id: route.id, route_version: route.version, node_id: 'label', price_table_id: null, price_table_name: 'A型号包装', product_coefficient: 20 },
       { route_id: route.id, route_version: route.version, node_id: 'check', price_table_id: 'model-b', product_coefficient: 50 },
       { route_id: route.id, route_version: route.version, node_id: 'pack', price_table_id: 'model-b', product_coefficient: 100, materials: [{ product_id: carton.id, quantity: 2 }] },
     ]);
